@@ -64,6 +64,7 @@
     "complexity:all": "eslint --config eslint.config.js --rule \"{\\\"complexity\\\":[\\\"warn\\\",1]}\" \"src/**/*.{ts,tsx}\" \"tests/**/*.{ts,tsx}\" \"scripts/**/*.{js,mjs,cjs,ts}\"",
     "complexity:py": "ruff check --select C901 --statistics live/AbletonMind",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "validate:recipes": "vitest run tests/phase5-6-recipes.test.ts",
     "test:watch": "vitest",
     "install:remote-script": "node scripts/install-remote-script.mjs",
@@ -87,6 +88,7 @@
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",
     "@types/node": "^20.14.10",
+    "@vitest/coverage-v8": "^4.1.12",
     "dependency-cruiser": "^16.5.0",
     "eslint": "^9.15.0",
     "tsup": "^8.3.5",

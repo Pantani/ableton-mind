@@ -10,6 +10,8 @@ build/
 
 # Tests / coverage
 coverage/
+coverage-python.xml
+.coverage
 .nyc_output/
 
 # Environment

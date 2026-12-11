@@ -1,6 +1,7 @@
 # ableton-mind
 
 [![ableton-mind MCP server](https://glama.ai/mcp/servers/Pantani/ableton-mind/badges/score.svg)](https://glama.ai/mcp/servers/Pantani/ableton-mind)
+[![codecov](https://codecov.io/gh/Pantani/ableton-mind/branch/main/graph/badge.svg)](https://codecov.io/gh/Pantani/ableton-mind)
 
 Definitive MCP (Model Context Protocol) server for **Ableton Live**. Exposes the full **Live Object Model** to LLMs (Claude, Cursor, etc.) with an embedded native device knowledge base, declarative music recipes, an integrated verify loop, and reactive listeners.
 
