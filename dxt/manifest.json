@@ -250,6 +250,22 @@
     {
       "name": "clip_read_notation",
       "description": "Read a session clip's notes via clip.get_notes and render them as compact clip notation text. Read-only. Use to inspect or round-trip a clip's MIDI content compactly; returns the notation string, the raw notes, a count, and the clip rev."
+    },
+    {
+      "name": "offline_inspect_als",
+      "description": "Inspect an Ableton Live Set (.als) file on disk WITHOUT a running Live. Reads the gzipped XML and returns a best-effort summary: Live version, tempo, time signature, tracks (with kind, devices and clip counts) and scene count. Read-only; no network. Fields are best-effort across Live versions and unparsed ones are listed in `warnings`."
+    },
+    {
+      "name": "offline_inspect_adv",
+      "description": "Inspect an Ableton device preset (.adv) file on disk WITHOUT a running Live. Reads the gzipped XML and returns a best-effort summary: device class, optional device name and a flat list of named parameter values. Read-only; no network. Parameter extraction is best-effort across Live versions; limitations are listed in `warnings`."
+    },
+    {
+      "name": "audio_analyze",
+      "description": "Analyze an existing .wav file for integrated loudness (LUFS, ITU-R BS.1770-4) plus momentary/short-term maxima and sample/true peak in dBFS. Read-only and offline; pass a local .wav path. Returns the loudness and peak figures so you can check how loud a bounced/rendered result is before sharing it."
+    },
+    {
+      "name": "audio_spectrogram",
+      "description": "Render a spectrogram PNG of an existing .wav file (time on X, frequency on Y) so the model can visually inspect an audio result. Returns the image as MCP image content plus structured {width,height,sampleRate,fftSize,hop}. Read-only and offline; pass a local .wav path."
     }
   ],
   "prompts": [
