@@ -15,6 +15,7 @@
 import type { ToolDefinition } from "../server/define-tool.js";
 
 import { arrangementAddAutomationPointTool } from "./arrangement.js";
+import { audioAnalyzeTool, audioSpectrogramTool } from "./audio.js";
 import { browserGetCategoriesTool, browserLoadItemTool } from "./browser.js";
 import {
   clipAddNotesTool,
@@ -40,6 +41,7 @@ import {
 } from "./generators.js";
 import { jobCancelTool, jobStatusTool } from "./jobs.js";
 import { clipReadNotationTool, clipWriteNotationTool } from "./notation.js";
+import { offlineInspectAdvTool, offlineInspectAlsTool } from "./offline.js";
 import { renderPreviewTool, sessionDiffTool, sessionSnapshotTool } from "./preview.js";
 import { listPromptsTool } from "./prompts.js";
 import { pushSetButtonLedTool, pushSetModeTool, pushSetPadColorTool } from "./push.js";
@@ -61,6 +63,10 @@ import { playTool, setTempoTool, stopTool } from "./transport.js";
 export {
   applyRecipeTool,
   arrangementAddAutomationPointTool,
+  audioAnalyzeTool,
+  audioSpectrogramTool,
+  offlineInspectAdvTool,
+  offlineInspectAlsTool,
   listRecipesTool,
   listPromptsTool,
   listResourcesTool,
@@ -191,6 +197,12 @@ const registry: { tool: unknown; toolset: Toolset }[] = [
   // create: notation
   { tool: clipWriteNotationTool, toolset: "create" },
   { tool: clipReadNotationTool, toolset: "create" },
+  // offline: .als/.adv inspection (no running Live needed)
+  { tool: offlineInspectAlsTool, toolset: "offline" },
+  { tool: offlineInspectAdvTool, toolset: "offline" },
+  // audio: loudness (LUFS) + spectrogram preview of an audio file
+  { tool: audioAnalyzeTool, toolset: "audio" },
+  { tool: audioSpectrogramTool, toolset: "audio" },
   // perform: Push
   { tool: pushSetPadColorTool, toolset: "perform" },
   { tool: pushSetButtonLedTool, toolset: "perform" },

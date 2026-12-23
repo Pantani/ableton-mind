@@ -83,6 +83,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
+    "fast-xml-parser": "^4.5.7",
     "zod": "^4.6.7"
   },
   "devDependencies": {
