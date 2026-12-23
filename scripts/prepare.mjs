@@ -19,7 +19,16 @@ const alreadyBuilt =
   existsSync(resolve(root, "dist/cli/doctor.js"));
 if (alreadyBuilt) process.exit(0);
 
-const result = spawnSync("npm", ["run", "build"], {
+// npm sets npm_execpath to the JS entrypoint of its current CLI; running it
+// through node avoids the `npm` vs `npm.cmd` shim on Windows (spawnSync with
+// shell: false cannot resolve the .cmd wrapper) and keeps the same lifecycle.
+const npmCli = process.env.npm_execpath;
+if (!npmCli) {
+  console.error("prepare: npm_execpath not set; skip when invoked outside npm.");
+  process.exit(0);
+}
+
+const result = spawnSync(process.execPath, [npmCli, "run", "build"], {
   cwd: root,
   stdio: "inherit",
   shell: false,
