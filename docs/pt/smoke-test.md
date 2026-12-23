@@ -52,17 +52,20 @@ Esperado: `dist/index.js` criado, sem erros de TS.
 
 ## 4. Conectar manualmente (sem cliente MCP)
 
-Antes de usar um cliente MCP, valide a bridge direto. Toda conexão precisa se autenticar primeiro, com o segredo que o Live criou em `~/.ableton-mind/bridge.json`:
+Antes de usar um cliente MCP, valide a bridge direto. Toda conexão precisa se autenticar primeiro, com o segredo do arquivo de configuração que o Live usa. É o `~/.ableton-mind/bridge.json`, a menos que o Live rode com `ABLETON_MIND_BRIDGE_CONFIG`; nesse caso, defina o mesmo valor neste terminal:
 
 ```bash
-TOKEN=$(node -p "JSON.parse(require('fs').readFileSync(require('os').homedir()+'/.ableton-mind/bridge.json','utf8')).secret")
+CONFIG="${ABLETON_MIND_BRIDGE_CONFIG:-$HOME/.ableton-mind/bridge.json}"
+TOKEN=$(node -p "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).secret" "$CONFIG")
 HELLO="{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"system.hello\",\"params\":{\"client\":\"manual\",\"version\":\"0.0.0\",\"auth_token\":\"$TOKEN\"}}"
-printf '%s\n' "$HELLO" | nc -w 2 127.0.0.1 9876
+printf '%s\n' "$HELLO" | nc -w 10 127.0.0.1 9876
 ```
 
 Esperado: uma resposta JSON-RPC com `"protocol_version": "0.2"`, `capabilities`, `read_only` e `permissions`.
 
-Se travar ou der `connection refused`, o Remote Script não foi carregado ou o slot de Control Surface não foi confirmado. Se o arquivo não existir, o Live está rodando um Remote Script antigo.
+O Live pode levar cerca de 5 segundos para responder cada request, e o `nc` fica aberto por 10 segundos depois da última resposta.
+
+Se nenhuma resposta chegar ou der `connection refused`, o Remote Script não foi carregado ou o slot de Control Surface não foi confirmado. Se o arquivo não existir, confira primeiro o caminho. Se ele estiver certo, o Live provavelmente está rodando um Remote Script antigo.
 
 ## 5. Ping, play e stop via netcat
 
@@ -73,7 +76,7 @@ printf '%s\n%s\n%s\n%s\n' "$HELLO" \
   '{"jsonrpc":"2.0","id":2,"method":"system.ping"}' \
   '{"jsonrpc":"2.0","id":3,"method":"transport.play","params":{"from_beginning":false}}' \
   '{"jsonrpc":"2.0","id":4,"method":"transport.stop"}' \
-  | nc -w 2 127.0.0.1 9876
+  | nc -w 10 127.0.0.1 9876
 ```
 
 Esperado: 4 respostas. O Live começa a tocar no request 3 e para no 4.
@@ -114,11 +117,11 @@ Outras tools para testar nesta ordem:
 
 Ainda não há teste registrado delas no Live real. Use um set vazio.
 
-1. `track_get_info`, depois mude o volume da track à mão, depois `track_set_volume` com o `rev` antigo em `expectedRev`. Esperado: `STATE_CONFLICT` e volume inalterado.
+1. `track_get_info`, depois mude o volume da track à mão, depois `track_set_volume` com o `rev` antigo em `expectedRev`. Esperado: erro `state conflict` e volume inalterado.
 2. `track_set_volume` duas vezes com o mesmo `operationId`. Esperado: o segundo resultado traz `replayed: true`.
 3. `gen_euclid` com 16 steps e 5 pulses em um clip vazio. Esperado: 5 notas no Live.
 4. `clip_read_notation` nesse clip, depois `clip_write_notation` com o texto em outro clip vazio. Esperado: os dois clips iguais.
-5. Coloque `"read_only": true` em `~/.ableton-mind/bridge.json` e reinicie o Live. Esperado: `track_list` funciona e `set_tempo` é recusado. Volte o valor e reinicie.
+5. Coloque `"read_only": true` no arquivo de configuração do passo 4 e reinicie o Live. Esperado: `track_list` funciona e `set_tempo` é recusado. Volte o valor e reinicie.
 6. `offline_inspect_als` em um set salvo e `audio_spectrogram` em um `.wav` exportado. Esperado: lista de tracks correta e imagem visível.
 
 ## 8. Critérios de PASS
@@ -136,7 +139,7 @@ Registre data, versão do Live e evidências no `_workspace/PROGRESS.md` e no re
 
 ## 9. Falhas comuns
 
-- `authentication failed` ou `authentication required` → token ausente ou antigo. Leia de novo do `bridge.json`.
+- `authentication failed` ou `authentication required` → token ausente ou antigo. Leia de novo do arquivo que o Live usa e reinicie o Live se ele mudou.
 - `connection refused` na porta 9876 → Remote Script não carregou. Cheque o Log File do Live por exceções Python.
 - `protocol_version mismatch` → bridge nova, server velho (ou vice-versa). Confira `git log` em `live/AbletonMind/handlers/system.py` e `src/live-client/handshake.ts`.
 - Live trava ao chamar uma tool → algum handler tocou LiveAPI fora do main thread. Cheque que `BridgeServer.__init__` recebeu `ctrl` (não `headless=True`).

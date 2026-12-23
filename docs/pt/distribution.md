@@ -196,18 +196,18 @@ No Linux, `--network host` deixa o container acessar `127.0.0.1:9876`; use isso 
 
 ### Windows
 
-A rede do Docker Desktop varia por backend. Prefira WSL2 quando possivel:
+A rede do Docker Desktop varia por backend. Prefira WSL2 quando possivel. No WSL2, `$HOME` é a pasta do Linux, mas o Live grava o arquivo na pasta do usuário do Windows, então monte esse:
 
 ```bash
 docker run --rm -i \
   --user "$(id -u):$(id -g)" \
-  -v "$HOME/.ableton-mind/bridge.json:/bridge.json:ro" \
+  -v "/mnt/c/Users/<seu-usuario-windows>/.ableton-mind/bridge.json:/bridge.json:ro" \
   -e ABLETON_MIND_BRIDGE_CONFIG=/bridge.json \
   -e ABLETON_MIND_HOST=host.docker.internal \
   ableton-mind
 ```
 
-Se o container nao conseguir acessar o bridge, use npm ou `.mcpb` localmente.
+Se o container disser que o arquivo não foi encontrado, confira com `cat` se o seu usuário do WSL consegue lê-lo. Se nao conseguir acessar o bridge, use npm ou `.mcpb` localmente.
 
 Para um container ou MCP server hospedado que realmente precise acessar o Live a partir de outro host, defina `ABLETON_MIND_HOST` no lado do Remote Script e habilite explicitamente `ABLETON_MIND_ALLOW_REMOTE=1`. Nao exponha o bridge em rede nao confiavel.
 

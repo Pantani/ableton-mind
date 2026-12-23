@@ -78,7 +78,7 @@ Use esse formato quando o material fonte importa.
 
 ## Partes geradas
 
-Estes exigem a `0.1.2` ou mais nova.
+Estes exigem a `0.1.2` ou mais nova e um cliente MCP, como Claude ou Cursor, com os [toolsets](../tools/#toolsets) `core` e `create` carregados (por padrão, todos são). O [copilot local](./local-copilot) não tem essas tools.
 
 > "Crie uma track MIDI chamada `Perc` com um clip vazio de 4 tempos. Gere um ritmo euclidiano com 16 steps e 5 pulses nele e leia o clip de volta como notação."
 
@@ -88,11 +88,11 @@ Estes exigem a `0.1.2` ou mais nova.
 
 ## Analise arquivos sem abrir o Live
 
-Estes também exigem a `0.1.2` ou mais nova.
+Estes também exigem a `0.1.2` ou mais nova e um cliente MCP, com os toolsets `offline` e `audio` carregados. Use caminhos absolutos: `~` não é expandido.
 
-> "Resuma `~/Music/meu-set.als`: tempo, tracks, devices e quantidade de clips."
+> "Resuma `/Users/voce/Music/meu-set.als`: tempo, tracks, devices e quantidade de clips."
 
-> "Analise `~/Music/bounce.wav`. Informe loudness integrado e true peak, mostre o espectrograma e aponte o que parecer desequilibrado."
+> "Analise `/Users/voce/Music/bounce.wav`. Informe loudness integrado e true peak, mostre o espectrograma e aponte o que parecer desequilibrado."
 
 ## Arranjo e automacao
 

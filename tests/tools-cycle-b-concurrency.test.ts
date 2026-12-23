@@ -22,6 +22,7 @@ import {
   OperationIdReuseError,
   StateConflictError,
   asRunningJob,
+  guardArgsShape,
   pickConcurrency,
   withGuardParams,
 } from "../src/server/guarded.js";
@@ -417,5 +418,15 @@ describe("guarded helpers (unit)", () => {
     });
     expect(asRunningJob({ changed: true })).toBeNull();
     expect(asRunningJob({ status: "done", job_id: "j" })).toBeNull();
+  });
+});
+
+describe("empty guard args", () => {
+  // The bridge treats "" as absent, so accepting it would silently disable the
+  // conflict check or the replay protection the caller asked for.
+  it.each(["expectedRev", "operationId"] as const)("rejects an empty %s", (key) => {
+    expect(guardArgsShape[key].safeParse("").success).toBe(false);
+    expect(guardArgsShape[key].safeParse("x").success).toBe(true);
+    expect(guardArgsShape[key].safeParse(undefined).success).toBe(true);
   });
 });

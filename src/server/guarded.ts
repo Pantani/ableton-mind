@@ -27,10 +27,13 @@ export const OPERATION_ID_REUSED_CODE = ABLETON_MIND_ERRORS.OPERATION_ID_REUSED;
 /**
  * Input shape fragment added to every guarded mutation tool. Both are optional:
  * when absent the guard is waived and behavior is identical to pre-Cycle-B.
+ * Empty strings are rejected: the bridge treats "" as absent, which would
+ * silently drop the protection the caller asked for.
  */
 export const guardArgsShape = {
   expectedRev: z
     .string()
+    .min(1)
     .optional()
     .describe(
       "Optimistic-concurrency token from a prior read of this scope (e.g. track_get_info.rev). " +
@@ -39,6 +42,7 @@ export const guardArgsShape = {
     ),
   operationId: z
     .string()
+    .min(1)
     .optional()
     .describe(
       "Idempotency key. Replaying the same operationId with identical args returns the stored " +

@@ -42,6 +42,6 @@ Cada param é override-friendly: usuário troca `bpm`, `key`, `swing`, `kit_pack
 
 ## Lint
 
-`npm run validate:recipes` valida as recipes embutidas contra o schema.
+`npm run validate:recipes` valida cada recipe embutida contra o schema.
 
 Spec completa: [PLAN.md §6](https://github.com/Pantani/ableton-mind/blob/main/PLAN.md).

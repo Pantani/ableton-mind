@@ -33,7 +33,7 @@ O contrato base é o [`jsonrpc.md`](https://github.com/Pantani/ableton-mind/blob
 - Envelope: request, response ou notification JSON-RPC 2.0.
 - Nomes de método: `{domínio}.{verbo}`, por exemplo `transport.play` e `track.list`.
 - Erros próprios: `-32000..-32099`, com contexto útil em `error.data`.
-- Mutações são idempotentes e devolvem o estado relido, como `{ changed, before, after }`.
+- Mutações devolvem o estado relido, como `{ changed, before, after }`. As que definem um valor são idempotentes, mas as que adicionam algo não: repetir `track.create` cria outra track. Use `track.upsert`, ou um [ID de operação](./tools/#deteccao-de-conflito-e-retry-seguro) onde houver suporte.
 - Mutações compostas usam undo steps do Live, para que um Cmd+Z desfaça tudo.
 
 ## 4. Handshake
@@ -66,8 +66,8 @@ Na primeira vez que roda dentro do Live, a bridge cria `~/.ableton-mind/bridge.j
 ```
 
 - **Autenticação.** O servidor lê `secret` e o envia como `auth_token`. Token errado ou ausente recebe `AUTH_FAILED` e a conexão fecha. Qualquer outra chamada antes de `system.hello` recebe `AUTH_REQUIRED`.
-- **Permissões.** Cada método da bridge tem uma classe: `read`, `transport`, `edit`, `files` ou `delete`. Tire uma classe de `permissions` para bloqueá-la. `read_only: true` bloqueia tudo que não for `read`.
-- **Audit log.** Chamadas recusadas são sempre registradas. Com `audit` em `true`, as escritas permitidas também são. Argumentos nunca são registrados.
+- **Permissões.** Cada método da bridge tem uma classe: `read`, `transport`, `edit`, `files` ou `delete`. Tire uma classe de `permissions` para bloqueá-la. `read` é sempre permitida, mesmo fora da lista. `read_only: true` bloqueia tudo que não for `read`.
+- **Audit log.** Chamadas recusadas são sempre registradas. Com `audit` em `true`, as escritas permitidas também são. Entradas de audit nunca incluem argumentos. Os registros de erro são separados e sempre ativos, e podem incluir valores da chamada que falhou, como um caminho do browser não encontrado.
 - **Deleções** vão exigir confirmação do usuário. Nenhuma tool atual deleta nada.
 
 Reinicie o Live depois de editar o arquivo. Use `ABLETON_MIND_BRIDGE_CONFIG` para mudar o caminho. `ABLETON_MIND_NO_AUTH=1` desliga a autenticação, mas precisa valer para o Live e para o servidor, e permite que qualquer programa local controle o Live.
