@@ -15,7 +15,7 @@
  */
 
 import { Buffer } from "node:buffer";
-import { closeSync, fstatSync, openSync, readSync } from "node:fs";
+import { constants, closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { extname, resolve } from "node:path";
 
 import { z } from "zod";
@@ -86,9 +86,17 @@ function readForExt(rawPath: string, expectedExt: string): { abs: string; buf: B
   // `.als`/`.adv` are gzip and cannot expand on decompression, so any on-disk
   // file larger than the decompressed cap could never pass decode anyway — reuse
   // that same limit here.
+  //
+  // Open NON-BLOCKING: the regular-file check runs only after the open, so a
+  // plain blocking `open(fifo, O_RDONLY)` on a FIFO path with no writer would
+  // hang the whole server until a writer appeared. O_NONBLOCK returns a fd
+  // immediately; fstat below then rejects the FIFO as a non-regular file. The
+  // flag is a POSIX concept (0 on Windows) and is harmless for regular files,
+  // whose reads are always ready. O_RDONLY is 0, so OR-ing is safe.
+  const NONBLOCK = constants.O_NONBLOCK ?? 0;
   let fd: number;
   try {
-    fd = openSync(abs, "r");
+    fd = openSync(abs, constants.O_RDONLY | NONBLOCK);
   } catch (err) {
     throw new OfflineInspectError(
       "parse_failed",

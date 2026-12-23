@@ -8,7 +8,15 @@
  * missing file, happy path).
  */
 
-import { closeSync, ftruncateSync, mkdtempSync, openSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  closeSync,
+  ftruncateSync,
+  mkdtempSync,
+  openSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -320,4 +328,24 @@ describe("offline tools", () => {
       expect((err as OfflineInspectError).code).toBe("too_large");
     }
   });
+
+  // POSIX only: a FIFO with no writer would hang a BLOCKING open forever. The
+  // non-blocking open must return and reject it as a non-regular file. The short
+  // per-test timeout turns any regression (a blocking open) into a failure
+  // instead of a hung suite.
+  it.skipIf(process.platform === "win32")(
+    "does not block on a FIFO path (non-blocking open)",
+    async () => {
+      const fifoPath = join(dir, "pipe.als");
+      execFileSync("mkfifo", [fifoPath]);
+      try {
+        await expect(offlineInspectAlsTool.handler({ path: fifoPath }, ctx())).rejects.toThrow(
+          /not a regular file/,
+        );
+      } finally {
+        unlinkSync(fifoPath);
+      }
+    },
+    5000,
+  );
 });
