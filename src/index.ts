@@ -25,7 +25,7 @@ import { allResources } from "./resources/index.js";
 import { createBridgeRuntime } from "./server/bridge-runtime.js";
 import { createServer } from "./server/index.js";
 import { attachNotificationForwarder, createMcpNotifier } from "./server/notifications.js";
-import { allTools } from "./tools/index.js";
+import { resolveEnabledTools } from "./tools/index.js";
 import { logger } from "./utils/logger.js";
 import { PACKAGE_VERSION } from "./version.js";
 
@@ -64,9 +64,20 @@ async function main(): Promise<void> {
     });
   }
 
+  const toolsets = resolveEnabledTools();
+  for (const name of toolsets.unknown) {
+    logger.warn("unknown toolset ignored", { toolset: name });
+  }
+  logger.info("toolsets resolved", {
+    mode: toolsets.mode,
+    active: toolsets.active,
+    source: process.env.ABLETON_MIND_TOOLSETS ?? "(unset)",
+    tools: toolsets.tools.length,
+  });
+
   const { server, registered, registeredPrompts, registeredResources } = createServer({
     bridge: bridgeRuntime.bridge,
-    tools: allTools,
+    tools: toolsets.tools,
     prompts: allPrompts,
     resources: allResources,
     name: "ableton-mind",

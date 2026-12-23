@@ -1,0 +1,206 @@
+/**
+ * Compact clip notation — a token-efficient text DSL for MIDI notes.
+ *
+ * It is an alternative to verbose JSON note arrays, round-trippable with
+ * `parseNotation` / `renderNotation`.
+ *
+ * GRAMMAR
+ * -------
+ * A clip is a list of NOTE events separated by `;` or newlines. Blank events
+ * are ignored; `//` starts a line/segment comment.
+ *
+ *   event    := POSITION PITCH [DURATION] [VELOCITY] [FLAG]
+ *               (tokens are space-separated; after POSITION and PITCH the
+ *                remaining tokens may appear in any order)
+ *
+ *   POSITION := bar and beat, 1-based, as `bar|beat` or `bar.beat`.
+ *               The beat may be fractional (`1|2.5`). With beatsPerBar = 4
+ *               (default): `1|1` → 0 beats, `1|3` → 2 beats, `2|1` → 4 beats.
+ *
+ *   PITCH    := a note name + octave (`C3`, `F#4`, `Eb2`; C3 = MIDI 60),
+ *               or a raw MIDI number 0..127.
+ *
+ *   DURATION := a note value as a fraction of a whole note — `1/4` (a quarter
+ *               = 1 beat in 4/4), `1/8`, `3/8` (dotted quarter), `1/1` (whole
+ *               = 4 beats); or explicit beats with a `b` prefix (`b1.5`); or a
+ *               bare decimal in beats (`1.5`). Default: a quarter note.
+ *
+ *   VELOCITY := `v` + 0..127, e.g. `v100`. Default 100.
+ *
+ *   FLAG     := `x` marks the note muted.
+ *
+ * EXAMPLE
+ *   1|1 C3 1/4 v100; 1|3 E3; 2|1 G3 1/2 x
+ *
+ * Canonical render form: `bar|beat PITCH <fraction|b-beats> v<vel>[ x]`.
+ */
+
+import { formatPitch, midiFromName } from "../generators/theory.js";
+import { type GenNote, clampPitch, clampVelocity, sortNotes } from "../generators/types.js";
+
+export interface NotationOptions {
+  /** Beats per bar for POSITION math. Default 4. */
+  beatsPerBar?: number;
+  /** Beats in a whole note for DURATION fractions. Default 4 (i.e. 4/4). */
+  beatsPerWholeNote?: number;
+  /** Velocity assigned when an event omits one. Default 100. */
+  defaultVelocity?: number;
+  /** Duration (beats) assigned when an event omits one. Default = a quarter note. */
+  defaultDurationBeats?: number;
+}
+
+interface ResolvedOptions {
+  beatsPerBar: number;
+  beatsPerWholeNote: number;
+  defaultVelocity: number;
+  defaultDurationBeats: number;
+}
+
+function resolve(opts: NotationOptions): ResolvedOptions {
+  const beatsPerWholeNote = opts.beatsPerWholeNote ?? 4;
+  return {
+    beatsPerBar: opts.beatsPerBar ?? 4,
+    beatsPerWholeNote,
+    defaultVelocity: opts.defaultVelocity ?? 100,
+    defaultDurationBeats: opts.defaultDurationBeats ?? beatsPerWholeNote / 4,
+  };
+}
+
+/** Formats a number with up to 6 decimals, trimming trailing zeros. */
+function fmt(n: number): string {
+  if (Number.isInteger(n)) return String(n);
+  return Number.parseFloat(n.toFixed(6)).toString();
+}
+
+function gcd(a: number, b: number): number {
+  return b === 0 ? a : gcd(b, a % b);
+}
+
+// ---------- parse ------------------------------------------------------------
+
+function splitFirst(tok: string, sep: string): [string, string] {
+  const idx = tok.indexOf(sep);
+  return [tok.slice(0, idx), tok.slice(idx + 1)];
+}
+
+function parsePosition(tok: string, beatsPerBar: number): number {
+  let barStr: string;
+  let beatStr: string;
+  if (tok.includes("|")) [barStr, beatStr] = splitFirst(tok, "|");
+  else if (tok.includes(".")) [barStr, beatStr] = splitFirst(tok, ".");
+  else throw new Error(`invalid position (expected bar|beat): ${tok}`);
+  const bar = Number.parseInt(barStr, 10);
+  const beat = Number.parseFloat(beatStr);
+  if (!Number.isFinite(bar) || bar < 1) throw new Error(`invalid bar in position: ${tok}`);
+  if (!Number.isFinite(beat) || beat < 1) throw new Error(`invalid beat in position: ${tok}`);
+  return (bar - 1) * beatsPerBar + (beat - 1);
+}
+
+function parsePitchToken(tok: string): number {
+  if (/^\d+$/.test(tok)) return clampPitch(Number.parseInt(tok, 10));
+  const m = /^([A-Ga-g][#sb]*)(-?\d+)$/.exec(tok);
+  if (!m) throw new Error(`invalid pitch: ${tok}`);
+  return clampPitch(midiFromName(m[1] ?? "C", Number.parseInt(m[2] ?? "0", 10)));
+}
+
+function parseDurationToken(tok: string, beatsPerWholeNote: number): number | null {
+  const frac = /^(\d+)\/(\d+)$/.exec(tok);
+  if (frac) {
+    const num = Number.parseInt(frac[1] ?? "0", 10);
+    const den = Number.parseInt(frac[2] ?? "1", 10);
+    if (den === 0) throw new Error(`invalid duration (zero denominator): ${tok}`);
+    return (num / den) * beatsPerWholeNote;
+  }
+  if (/^b-?\d*\.?\d+$/.test(tok)) return Number.parseFloat(tok.slice(1));
+  if (/^\d*\.?\d+$/.test(tok)) return Number.parseFloat(tok);
+  return null;
+}
+
+/** Parses compact notation text into canonical, sorted notes. */
+export function parseNotation(text: string, opts: NotationOptions = {}): GenNote[] {
+  const o = resolve(opts);
+  const events = text
+    .replace(/\/\/[^\n;]*/g, "")
+    .split(/[;\n]+/)
+    .map((e) => e.trim())
+    .filter((e) => e.length > 0);
+
+  const notes: GenNote[] = [];
+  for (const event of events) {
+    const tokens = event.split(/\s+/).filter((t) => t.length > 0);
+    if (tokens.length < 2) throw new Error(`event needs a position and a pitch: "${event}"`);
+    const start = parsePosition(tokens[0] ?? "", o.beatsPerBar);
+    const pitch = parsePitchToken(tokens[1] ?? "");
+
+    let duration: number | null = null;
+    let velocity: number | null = null;
+    let mute = false;
+
+    for (const tok of tokens.slice(2)) {
+      if (/^[vV]\d+$/.test(tok)) {
+        velocity = clampVelocity(Number.parseInt(tok.slice(1), 10));
+        continue;
+      }
+      if (tok === "x" || tok === "X") {
+        mute = true;
+        continue;
+      }
+      const dur = parseDurationToken(tok, o.beatsPerWholeNote);
+      if (dur !== null) {
+        if (dur <= 0) throw new Error(`duration must be > 0: "${event}"`);
+        duration = dur;
+        continue;
+      }
+      throw new Error(`unrecognized token "${tok}" in event "${event}"`);
+    }
+
+    const note: GenNote = {
+      pitch,
+      start,
+      duration: duration ?? o.defaultDurationBeats,
+      velocity: velocity ?? o.defaultVelocity,
+    };
+    if (mute) note.mute = true;
+    notes.push(note);
+  }
+
+  return sortNotes(notes);
+}
+
+// ---------- render -----------------------------------------------------------
+
+function renderPosition(start: number, beatsPerBar: number): string {
+  const bar = Math.floor(start / beatsPerBar) + 1;
+  const beat = start - (bar - 1) * beatsPerBar + 1;
+  return `${bar}|${fmt(beat)}`;
+}
+
+function renderDuration(duration: number, beatsPerWholeNote: number): string {
+  const value = duration / beatsPerWholeNote; // fraction of a whole note
+  for (const den of [1, 2, 4, 8, 16, 32, 64]) {
+    const numRaw = value * den;
+    const num = Math.round(numRaw);
+    if (num >= 1 && Math.abs(numRaw - num) < 1e-9) {
+      const g = gcd(num, den);
+      return `${num / g}/${den / g}`;
+    }
+  }
+  return `b${fmt(duration)}`;
+}
+
+/** Renders notes into canonical compact notation text. */
+export function renderNotation(notes: readonly GenNote[], opts: NotationOptions = {}): string {
+  const o = resolve(opts);
+  return sortNotes(notes)
+    .map((n) => {
+      const parts = [
+        renderPosition(n.start, o.beatsPerBar),
+        formatPitch(n.pitch),
+        renderDuration(n.duration, o.beatsPerWholeNote),
+        `v${n.velocity ?? o.defaultVelocity}`,
+      ];
+      if (n.mute) parts.push("x");
+      return parts.join(" ");
+    })
+    .join("; ");
+}

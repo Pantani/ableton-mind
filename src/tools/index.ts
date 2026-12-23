@@ -1,14 +1,15 @@
 /**
- * MCP tools registry.
+ * MCP tools registry + opt-in toolsets (Cycle C §4).
  *
- * Cycle 5: 21 tools registered. **Parity with ahujasid 22/22** (missing
- * load_browser_item/get_device_parameters/set_device_parameter — now here).
+ * Every tool is assigned a **toolset**. The env var `ABLETON_MIND_TOOLSETS`
+ * (comma-separated) selects which toolsets load:
+ *   - unset (or empty) → load ALL tools (today's behavior, backward-compatible).
+ *   - set → load only the named toolsets, plus the always-on `meta` set
+ *     (discovery + job polling). Names are trimmed/lowercased; unknown names
+ *     are ignored (reported in `unknown`).
  *
- * Verify loop integrated into set_tempo, track_set_volume, track_set_name,
- * clip_set_name (TD-013).
- *
- * Phase 2 starts in this cycle with bridge listeners — forwarding to MCP
- * notifications happens in the server bootstrap (src/server/index.ts).
+ * `allTools` remains the full registry so the DXT manifest↔registry validation
+ * and existing imports keep working.
  */
 
 import type { ToolDefinition } from "../server/define-tool.js";
@@ -30,7 +31,15 @@ import {
   deviceInspectPluginTool,
   deviceSetParameterTool,
 } from "./device.js";
+import {
+  genEuclidTool,
+  genProgressionTool,
+  genVoiceledMelodyTool,
+  genWalkingBassTool,
+  transformNotesTool,
+} from "./generators.js";
 import { jobCancelTool, jobStatusTool } from "./jobs.js";
+import { clipReadNotationTool, clipWriteNotationTool } from "./notation.js";
 import { renderPreviewTool, sessionDiffTool, sessionSnapshotTool } from "./preview.js";
 import { listPromptsTool } from "./prompts.js";
 import { pushSetButtonLedTool, pushSetModeTool, pushSetPadColorTool } from "./push.js";
@@ -74,6 +83,13 @@ export {
   deviceInspectPatcherTool,
   deviceInspectPluginTool,
   deviceSetParameterTool,
+  genEuclidTool,
+  genProgressionTool,
+  genVoiceledMelodyTool,
+  genWalkingBassTool,
+  transformNotesTool,
+  clipReadNotationTool,
+  clipWriteNotationTool,
   jobCancelTool,
   jobStatusTool,
   playTool,
@@ -90,60 +106,143 @@ export {
   trackUpsertTool,
 };
 
-// Concrete tools are ToolDefinition<ZodObject<...>, ZodObject<...>>; we erase
-// the per-tool generics to the default ToolDefinition[] for the registry. The
-// cast goes through `unknown` because the generic position is invariant.
-export const allTools = [
-  // transport
-  playTool,
-  stopTool,
-  setTempoTool,
-  // track
-  trackListTool,
-  trackGetInfoTool,
-  trackCreateTool,
-  trackUpsertTool,
-  trackSetNameTool,
-  trackSetVolumeTool,
-  // clip
-  createMidiClipTool,
-  clipAddNotesTool,
-  clipFireTool,
-  clipStopTool,
-  clipSetNameTool,
-  clipSetLoopTool,
-  clipSetEnvelopeTool,
-  // scene
-  sceneFireTool,
-  // session
-  sessionGetInfoTool,
-  sessionLinkStatusTool,
-  // browser
-  browserGetCategoriesTool,
-  browserLoadItemTool,
-  // device
-  deviceGetParametersTool,
-  deviceSetParameterTool,
-  deviceInspectPatcherTool,
-  deviceInspectPluginTool,
-  // arrangement (Phase 4)
-  arrangementAddAutomationPointTool,
-  // Phase 5 — preview & verify
-  sessionSnapshotTool,
-  sessionDiffTool,
-  renderPreviewTool,
-  // Recipes (Track C)
-  listRecipesTool,
-  applyRecipeTool,
-  // Prompts discovery
-  listPromptsTool,
-  // Resources discovery
-  listResourcesTool,
-  // Phase 6 — Push
-  pushSetPadColorTool,
-  pushSetButtonLedTool,
-  pushSetModeTool,
-  // Cycle B — jobs (concurrency & integrity)
-  jobStatusTool,
-  jobCancelTool,
-] as unknown as ToolDefinition[];
+// ---------- toolsets ---------------------------------------------------------
+
+/** All valid toolset names. */
+export const ALL_TOOLSETS = [
+  "core",
+  "arrange",
+  "create",
+  "mix",
+  "racks",
+  "modulation",
+  "offline",
+  "audio",
+  "perform",
+  "midimap",
+  "meta",
+] as const;
+
+export type Toolset = (typeof ALL_TOOLSETS)[number];
+
+/** Toolsets that always load, even when a subset is selected. */
+export const ALWAYS_ON_TOOLSETS: readonly Toolset[] = ["meta"];
+
+export interface ToolsetEntry {
+  tool: ToolDefinition;
+  toolset: Toolset;
+}
+
+// `tool` is typed `unknown` here so concrete `ToolDefinition<Zod…>` values
+// assign without the generic-variance clash; `toolset` stays checked against
+// `Toolset` to catch typos. The whole array is then widened once below.
+const registry: { tool: unknown; toolset: Toolset }[] = [
+  // meta / always-on: discovery + background-job polling.
+  { tool: listPromptsTool, toolset: "meta" },
+  { tool: listResourcesTool, toolset: "meta" },
+  { tool: jobStatusTool, toolset: "meta" },
+  { tool: jobCancelTool, toolset: "meta" },
+  // core: transport
+  { tool: playTool, toolset: "core" },
+  { tool: stopTool, toolset: "core" },
+  { tool: setTempoTool, toolset: "core" },
+  // core: track
+  { tool: trackListTool, toolset: "core" },
+  { tool: trackGetInfoTool, toolset: "core" },
+  { tool: trackCreateTool, toolset: "core" },
+  { tool: trackUpsertTool, toolset: "core" },
+  { tool: trackSetNameTool, toolset: "core" },
+  { tool: trackSetVolumeTool, toolset: "core" },
+  // core: clip
+  { tool: createMidiClipTool, toolset: "core" },
+  { tool: clipAddNotesTool, toolset: "core" },
+  { tool: clipFireTool, toolset: "core" },
+  { tool: clipStopTool, toolset: "core" },
+  { tool: clipSetNameTool, toolset: "core" },
+  { tool: clipSetLoopTool, toolset: "core" },
+  { tool: clipSetEnvelopeTool, toolset: "core" },
+  // core: scene
+  { tool: sceneFireTool, toolset: "core" },
+  // core: introspection
+  { tool: sessionGetInfoTool, toolset: "core" },
+  { tool: sessionLinkStatusTool, toolset: "core" },
+  { tool: sessionSnapshotTool, toolset: "core" },
+  { tool: sessionDiffTool, toolset: "core" },
+  { tool: renderPreviewTool, toolset: "core" },
+  // core: browser
+  { tool: browserGetCategoriesTool, toolset: "core" },
+  { tool: browserLoadItemTool, toolset: "core" },
+  // core: device
+  { tool: deviceGetParametersTool, toolset: "core" },
+  { tool: deviceSetParameterTool, toolset: "core" },
+  { tool: deviceInspectPatcherTool, toolset: "core" },
+  { tool: deviceInspectPluginTool, toolset: "core" },
+  // arrange: arrangement / automation
+  { tool: arrangementAddAutomationPointTool, toolset: "arrange" },
+  // create: recipes
+  { tool: listRecipesTool, toolset: "create" },
+  { tool: applyRecipeTool, toolset: "create" },
+  // create: generators
+  { tool: genEuclidTool, toolset: "create" },
+  { tool: genProgressionTool, toolset: "create" },
+  { tool: genVoiceledMelodyTool, toolset: "create" },
+  { tool: genWalkingBassTool, toolset: "create" },
+  { tool: transformNotesTool, toolset: "create" },
+  // create: notation
+  { tool: clipWriteNotationTool, toolset: "create" },
+  { tool: clipReadNotationTool, toolset: "create" },
+  // perform: Push
+  { tool: pushSetPadColorTool, toolset: "perform" },
+  { tool: pushSetButtonLedTool, toolset: "perform" },
+  { tool: pushSetModeTool, toolset: "perform" },
+];
+
+/** Full registry with each tool's toolset. */
+export const TOOL_REGISTRY = registry as unknown as ToolsetEntry[];
+
+/** The full tool list (every toolset). Backward-compatible export. */
+export const allTools: ToolDefinition[] = TOOL_REGISTRY.map((e) => e.tool);
+
+export interface ToolsetResolution {
+  /** Tools to register. */
+  tools: ToolDefinition[];
+  /** The toolsets that are active (selected ∪ always-on), or all when unset. */
+  active: Toolset[];
+  /** Normalized names that matched no known toolset. */
+  unknown: string[];
+  /** `all` when the env was unset/empty; `subset` when a selection applied. */
+  mode: "all" | "subset";
+}
+
+function isToolset(name: string): name is Toolset {
+  return (ALL_TOOLSETS as readonly string[]).includes(name);
+}
+
+/**
+ * Resolves which tools to load from an `ABLETON_MIND_TOOLSETS` value.
+ * Pure: performs no logging or I/O — the caller logs `active`/`unknown`.
+ */
+export function resolveEnabledTools(
+  raw: string | undefined = process.env.ABLETON_MIND_TOOLSETS,
+): ToolsetResolution {
+  const trimmed = (raw ?? "").trim();
+  if (trimmed === "") {
+    return { tools: allTools, active: [...ALL_TOOLSETS], unknown: [], mode: "all" };
+  }
+
+  const names = trimmed
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter((s) => s.length > 0);
+
+  const selected = new Set<Toolset>();
+  const unknown: string[] = [];
+  for (const name of names) {
+    if (isToolset(name)) selected.add(name);
+    else unknown.push(name);
+  }
+
+  const active = new Set<Toolset>([...selected, ...ALWAYS_ON_TOOLSETS]);
+  const tools = TOOL_REGISTRY.filter((e) => active.has(e.toolset)).map((e) => e.tool);
+  return { tools, active: [...active], unknown, mode: "subset" };
+}

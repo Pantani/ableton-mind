@@ -222,6 +222,34 @@
     {
       "name": "job_cancel",
       "description": "Request cancellation of a background job by job_id. The job stops between cooperative slices if it is cancellable; returns the resulting record. No effect on a job that is not cancellable or already finished. Read-only with respect to the Live set."
+    },
+    {
+      "name": "gen_euclid",
+      "description": "Generate a Euclidean rhythm (Bjorklund) and write it as notes into a target session clip via clip.add_notes. Use for evenly-distributed drum/percussion patterns. NOT idempotent: repeated calls append notes; returns the generated notes and an added-count verification diff."
+    },
+    {
+      "name": "gen_progression",
+      "description": "Generate a diatonic chord progression (block chords) for a key + genre/pattern and write it into a target session clip via clip.add_notes. Use to lay down harmony. NOT idempotent: repeated calls append notes; returns the generated notes and an added-count verification diff."
+    },
+    {
+      "name": "gen_voiceled_melody",
+      "description": "Generate a voice-led melody over a key + progression (nearest-tone motion) and write it into a target session clip via clip.add_notes. Deterministic for a given seed. NOT idempotent: repeated calls append notes; returns the generated notes and an added-count verification diff."
+    },
+    {
+      "name": "gen_walking_bass",
+      "description": "Generate a walking bass line over a key + progression (root, chord tones, chromatic approach into the next root) and write it into a target session clip via clip.add_notes. Deterministic for a given seed. NOT idempotent: repeated calls append notes; returns the generated notes and an added-count verification diff."
+    },
+    {
+      "name": "transform_notes",
+      "description": "Apply a musical transform (transpose, invert, retrograde, augment, diminish, to_scale, humanize) to inline notes or to the notes read from a source clip (clip.get_notes), and RETURN the result. Read-only by default; if target_track_index/target_clip_slot_index are given it also writes the result there via clip.add_notes (never mutates the source in place). Deterministic."
+    },
+    {
+      "name": "clip_write_notation",
+      "description": "Parse compact clip notation (a token-efficient note DSL) and write the notes into a target session clip via clip.add_notes. Use to lay down notes with less text than JSON. NOT idempotent: repeated calls append notes; returns parsed/added counts and an added-count verification diff."
+    },
+    {
+      "name": "clip_read_notation",
+      "description": "Read a session clip's notes via clip.get_notes and render them as compact clip notation text. Read-only. Use to inspect or round-trip a clip's MIDI content compactly; returns the notation string, the raw notes, a count, and the clip rev."
     }
   ],
   "prompts": [
