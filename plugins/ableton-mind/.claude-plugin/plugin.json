@@ -1,7 +1,7 @@
 {
   "name": "ableton-mind",
   "displayName": "Ableton Mind",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Control Ableton Live from Claude Code through the Ableton Mind MCP server.",
   "author": {
     "name": "Pantani"
@@ -21,7 +21,7 @@
       "command": "npx",
       "args": [
         "-y",
-        "ableton-mind@0.1.1"
+        "ableton-mind@0.1.2"
       ]
     }
   }

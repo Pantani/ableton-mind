@@ -1,8 +1,8 @@
 {
   "name": "ableton-mind",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "mcpName": "io.github.Pantani/ableton-mind",
-  "description": "Definitive MCP server for Ableton Live: complete LOM coverage, embedded knowledge base and music recipes.",
+  "description": "MCP server for Ableton Live: typed Live tools, embedded device knowledge, music recipes and generators.",
   "license": "MIT",
   "homepage": "https://pantani.github.io/ableton-mind/",
   "repository": {

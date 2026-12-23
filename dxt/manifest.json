@@ -2,9 +2,9 @@
   "manifest_version": "0.4",
   "name": "ableton-mind",
   "display_name": "Ableton Mind",
-  "version": "0.1.1",
-  "description": "Definitive MCP server for Ableton Live: complete LOM coverage, embedded knowledge base and music recipes.",
-  "long_description": "ableton-mind exposes the complete Live Object Model to LLMs (Claude, Cursor, etc.) through idempotent tool calls, transactions (single-step undo), an integrated verify loop, an embedded knowledge base for 50+ native Live devices and declarative music recipes for drums, basslines and racks. Unlike thin MCP wrappers, it targets near-total LOM coverage and is designed so the LLM never guesses parameters: devices are addressed by name through the knowledge base.",
+  "version": "0.1.2",
+  "description": "MCP server for Ableton Live: typed Live tools, embedded device knowledge, music recipes and generators.",
+  "long_description": "ableton-mind gives LLMs (Claude, Cursor, etc.) 49 tools for Ableton Live: transport, tracks, MIDI clips, scenes, devices, automation, browser and Push LEDs, plus music recipes, generators, offline .als/.adv inspection and .wav loudness and spectrogram analysis. Writes are read back to report what changed, and 55 native device schemas add units and descriptions to device parameters. It requires the AbletonMind Remote Script from the same version, installed separately and enabled in Live.",
   "author": {
     "name": "ableton-mind contributors",
     "url": "https://github.com/Pantani/ableton-mind"
