@@ -108,6 +108,19 @@ class TestArrangementAutomationValidation(unittest.TestCase):
             self._call(curve_type="bogus")
         self.assertEqual(exc.exception.code, INVALID_PARAMS)
 
+    def test_rejects_non_numeric_value(self):
+        # Dataclasses do not coerce types, so a non-numeric value reaches the
+        # float() guard and must be rejected (covers the TypeError/ValueError
+        # branch).
+        with self.assertRaises(RpcError) as exc:
+            self._call(value="not-a-number")
+        self.assertEqual(exc.exception.code, INVALID_PARAMS)
+
+    def test_rejects_non_numeric_time(self):
+        with self.assertRaises(RpcError) as exc:
+            self._call(time=None)
+        self.assertEqual(exc.exception.code, INVALID_PARAMS)
+
     def test_accepts_valid_point(self):
         r = self._call(time=4.0, value=0.5, curve_type="linear")
         self.assertTrue(r["added"])
