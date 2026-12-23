@@ -4,7 +4,10 @@
 
 import { describe, expect, it } from "vitest";
 
+import { snapshotClipNotes, verifyNotesWritten } from "../src/feedback/readback.js";
 import { UNVERIFIABLE, verifyAll, verifyField } from "../src/feedback/verify.js";
+import type { GenNote } from "../src/generators/types.js";
+import type { BridgeClient } from "../src/server/context.js";
 
 describe("verifyField", () => {
   it("numbers: equal within tolerance", () => {
@@ -71,5 +74,95 @@ describe("UNVERIFIABLE", () => {
   it("is always passing", () => {
     expect(UNVERIFIABLE.ok).toBe(true);
     expect(UNVERIFIABLE.diff).toBeNull();
+  });
+});
+
+const loc = { track_index: 0, clip_slot_index: 0 };
+
+/** A bridge whose `clip.get_notes` returns the given notes. */
+function bridgeReturning(notes: readonly unknown[]): BridgeClient {
+  return { call: async () => ({ notes, rev: "r1" }) } as unknown as BridgeClient;
+}
+
+/** A bridge whose reads raise (the bridge now throws on read failure). */
+function bridgeThrowing(): BridgeClient {
+  return {
+    call: async () => {
+      throw new Error("read failed");
+    },
+  } as unknown as BridgeClient;
+}
+
+describe("verifyNotesWritten (delta)", () => {
+  const nA: GenNote = { pitch: 60, start: 0, duration: 1, velocity: 100 };
+  const nB: GenNote = { pitch: 64, start: 1, duration: 1, velocity: 100 };
+
+  it("verifies a clean append — before empty, after holds the added notes", async () => {
+    const r = await verifyNotesWritten(bridgeReturning([nA, nB]), loc, [nA, nB], []);
+    expect(r.ok).toBe(true);
+    expect(r.diff).toBeNull();
+  });
+
+  it("appends to a non-empty clip and verifies only the delta", async () => {
+    // before held nA; nB is the intended addition; after holds both.
+    const r = await verifyNotesWritten(bridgeReturning([nA, nB]), loc, [nB], [nA]);
+    expect(r.ok).toBe(true);
+    expect(r.diff).toBeNull();
+  });
+
+  it("does NOT mask a failed/empty add behind a pre-existing identical note", async () => {
+    // before already had nA; the add added nothing, so after === before.
+    const r = await verifyNotesWritten(bridgeReturning([nA]), loc, [nA], [nA]);
+    expect(r.ok).toBe(false);
+    expect(r.diff).toEqual({ field: "notes", intent: 1, actual: 0 });
+  });
+
+  it("detects a duration mismatch in the written note", async () => {
+    const intended: GenNote = { pitch: 60, start: 0, duration: 1, velocity: 100 };
+    const landed: GenNote = { pitch: 60, start: 0, duration: 2, velocity: 100 };
+    const r = await verifyNotesWritten(bridgeReturning([landed]), loc, [intended], []);
+    expect(r.ok).toBe(false);
+    expect(r.diff?.field).toBe("notes");
+  });
+
+  it("detects a velocity mismatch in the written note", async () => {
+    const intended: GenNote = { pitch: 60, start: 0, duration: 1, velocity: 100 };
+    const landed: GenNote = { pitch: 60, start: 0, duration: 1, velocity: 40 };
+    const r = await verifyNotesWritten(bridgeReturning([landed]), loc, [intended], []);
+    expect(r.ok).toBe(false);
+  });
+
+  it("flags a count drift even when every intended note is present", async () => {
+    // one note intended, but two identical notes appeared (count grew by 2).
+    const r = await verifyNotesWritten(bridgeReturning([nA, nA]), loc, [nA], []);
+    expect(r.ok).toBe(false);
+  });
+
+  it("reports unavailable when the before-snapshot is null", async () => {
+    const r = await verifyNotesWritten(bridgeReturning([nA]), loc, [nA], null);
+    expect(r.ok).toBe(false);
+    expect(r.diff).toEqual({
+      field: "readback",
+      intent: "added notes verified",
+      actual: "before-read unavailable",
+    });
+  });
+
+  it("reports unavailable when the after-read throws", async () => {
+    const r = await verifyNotesWritten(bridgeThrowing(), loc, [nA], []);
+    expect(r.ok).toBe(false);
+    expect(r.diff?.field).toBe("readback");
+    expect(r.diff?.actual).toBe("after-read unavailable");
+  });
+});
+
+describe("snapshotClipNotes", () => {
+  it("returns the parsed notes", async () => {
+    const n = { pitch: 60, start: 0, duration: 1, velocity: 100 };
+    expect(await snapshotClipNotes(bridgeReturning([n]), loc)).toEqual([n]);
+  });
+
+  it("returns null when the read throws (bridge raised)", async () => {
+    expect(await snapshotClipNotes(bridgeThrowing(), loc)).toBeNull();
   });
 });

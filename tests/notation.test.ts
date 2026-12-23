@@ -61,6 +61,26 @@ describe("clip notation parse/render", () => {
     expect(parseNotation(tinyText)).toEqual(tiny);
   });
 
+  it("renders a 1e-21 duration as a parseable decimal (never exponential)", () => {
+    // `toString()` gives "1e-21"; the renderer must expand it to a plain decimal
+    // the parser accepts (the `b<beats>` / fraction grammar has no `e`).
+    const n: GenNote[] = [{ pitch: 60, start: 0, duration: 1e-21, velocity: 100 }];
+    const text = renderNotation(n);
+    expect(text).not.toMatch(/[eE]/); // never an exponential form
+    expect(() => parseNotation(text)).not.toThrow();
+    expect(parseNotation(text)).toEqual(n);
+  });
+
+  it("round-trips a 1|1 + 1/3-beat position with no float drift", () => {
+    // start = 1/3 beat. The old add-1/subtract-1 position math parsed this back
+    // as 0.33333333333333326; the split int/frac math must recover 1/3 exactly.
+    const n: GenNote[] = [{ pitch: 60, start: 1 / 3, duration: 1, velocity: 100 }];
+    const text = renderNotation(n);
+    const back = parseNotation(text);
+    expect(back[0]?.start).toBe(1 / 3); // exact, not 0.33333333333333326
+    expect(back).toEqual(n);
+  });
+
   it("ignores comments and blank events", () => {
     const notes = parseNotation("// header\n1|1 C3; // trailing\n\n");
     expect(notes).toHaveLength(1);
@@ -122,6 +142,35 @@ describe("clipWriteNotationTool", () => {
     expect(r.added).toBe(2);
     expect(r.verified).toBe(true);
     expect(r.notes).toHaveLength(2);
+  });
+
+  it("does not report verified:true when a pre-existing identical note masks a no-op add", async () => {
+    // The clip already holds C3@1|1; the add lands nothing (added:0) and the
+    // before/after snapshots are identical. Presence alone must NOT verify it.
+    const pre = { pitch: 60, start: 0, duration: 1, velocity: 100 };
+    const call = vi.fn(async (method: string) => {
+      if (method === "clip.get_notes") return { notes: [pre], rev: "r1" };
+      if (method === "clip.add_notes")
+        return { changed: true, added: 0, track_index: 1, clip_slot_index: 2 };
+      throw new Error(`unexpected bridge method: ${method}`);
+    });
+    const ctx = createToolContext(bridge(call as BridgeClient["call"]));
+    const r = await clipWriteNotationTool.handler(
+      {
+        track_index: 1,
+        clip_slot_index: 2,
+        notation: "1|1 C3 1/4 v100",
+        beats_per_bar: 4,
+        beats_per_whole_note: 4,
+        default_velocity: 100,
+      },
+      ctx,
+    );
+    if ("status" in r) throw new Error("unexpected running job");
+    expect(r.verified).toBe(false);
+    expect(r.diff).not.toBeNull();
+    // Both the before and after read-backs ran.
+    expect(call.mock.calls.filter((c) => c[0] === "clip.get_notes")).toHaveLength(2);
   });
 
   it("rejects empty notation at validation without calling the bridge", () => {

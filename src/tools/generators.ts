@@ -13,7 +13,7 @@
 
 import { z } from "zod";
 
-import { verifyNotesWritten } from "../feedback/readback.js";
+import { snapshotClipNotes, verifyNotesWritten } from "../feedback/readback.js";
 import {
   type GenNote,
   chordProgression,
@@ -125,6 +125,11 @@ async function writeGeneratedNotes(
   ctx: ToolContext,
   notes: GenNote[],
 ): Promise<z.infer<typeof creatorOutputSchema>> {
+  // Snapshot the clip BEFORE the append so verification can diff the delta.
+  const before = await snapshotClipNotes(ctx.bridge, {
+    track_index: input.track_index,
+    clip_slot_index: input.clip_slot_index,
+  });
   const raw = await callGuarded(
     ctx.bridge,
     "clip.add_notes",
@@ -138,12 +143,14 @@ async function writeGeneratedNotes(
   const running = asRunningJob(raw);
   if (running) return running;
   const parsed = addNotesBridgeResult.parse(raw);
-  // Verify by reading the clip back and confirming the notes are present
-  // (PLAN.md §2): `added` alone is the bridge's own claim, not observed state.
+  // Verify by diffing the clip's notes before/after and confirming the intended
+  // notes were actually ADDED (PLAN.md §2): `added` alone is the bridge's own
+  // claim, and mere presence would be masked by a pre-existing identical note.
   const v = await verifyNotesWritten(
     ctx.bridge,
     { track_index: parsed.track_index, clip_slot_index: parsed.clip_slot_index },
     notes,
+    before,
   );
   return {
     ok: true as const,
@@ -499,6 +506,11 @@ async function writeTransformBack(
   transformed: GenNote[],
   sourceRev: string | undefined,
 ): Promise<z.infer<typeof transformWriteResult> | RunningJob> {
+  // Snapshot the target BEFORE the append so verification can diff the delta.
+  const before = await snapshotClipNotes(ctx.bridge, {
+    track_index: target.track_index,
+    clip_slot_index: target.clip_slot_index,
+  });
   const raw = await callGuarded(
     ctx.bridge,
     "clip.add_notes",
@@ -512,11 +524,13 @@ async function writeTransformBack(
   const running = asRunningJob(raw);
   if (running) return running;
   const parsed = addNotesBridgeResult.parse(raw);
-  // Verify by reading the target clip back (PLAN.md §2), not from `added`.
+  // Verify by diffing the target clip's notes before/after (PLAN.md §2), not
+  // from the bridge's self-reported `added` count.
   const v = await verifyNotesWritten(
     ctx.bridge,
     { track_index: parsed.track_index, clip_slot_index: parsed.clip_slot_index },
     transformed,
+    before,
   );
   return {
     ok: true as const,

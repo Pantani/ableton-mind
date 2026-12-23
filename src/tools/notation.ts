@@ -9,7 +9,7 @@
 
 import { z } from "zod";
 
-import { verifyNotesWritten } from "../feedback/readback.js";
+import { snapshotClipNotes, verifyNotesWritten } from "../feedback/readback.js";
 import { genNoteSchema } from "../generators/types.js";
 import { parseNotation, renderNotation } from "../notation/clip-notation.js";
 import { defineTool } from "../server/define-tool.js";
@@ -91,6 +91,11 @@ export const clipWriteNotationTool = defineTool({
       if (n.mute !== undefined) out.mute = n.mute;
       return out;
     });
+    // Snapshot the clip BEFORE the append so verification can diff the delta.
+    const before = await snapshotClipNotes(ctx.bridge, {
+      track_index: input.track_index,
+      clip_slot_index: input.clip_slot_index,
+    });
     const raw = await callGuarded(
       ctx.bridge,
       "clip.add_notes",
@@ -111,12 +116,14 @@ export const clipWriteNotationTool = defineTool({
         clip_slot_index: z.number().int().nonnegative(),
       })
       .parse(raw);
-    // Verify by reading the clip back (PLAN.md §2), not from the bridge's
-    // self-reported `added` count.
+    // Verify by diffing the clip's notes before/after (PLAN.md §2), not from the
+    // bridge's self-reported `added` count — a pre-existing identical note must
+    // not make a failed append look verified.
     const v = await verifyNotesWritten(
       ctx.bridge,
       { track_index: parsed.track_index, clip_slot_index: parsed.clip_slot_index },
       notes,
+      before,
     );
     return {
       ok: true as const,

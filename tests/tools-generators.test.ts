@@ -209,9 +209,9 @@ describe("transform_notes", () => {
       ctx,
     );
     if ("status" in r || r.wrote !== true) throw new Error("expected write result");
-    // Writes once, then reads the target back to verify.
+    // Writes once; reads the target before AND after to verify the added delta.
     expect(methodCalls(call, "clip.add_notes")).toBe(1);
-    expect(methodCalls(call, "clip.get_notes")).toBe(1);
+    expect(methodCalls(call, "clip.get_notes")).toBe(2);
     expect(r.wrote).toBe(true);
     expect(r.verified).toBe(true);
     expect(r.track_index).toBe(3);

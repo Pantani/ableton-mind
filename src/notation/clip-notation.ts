@@ -67,19 +67,46 @@ function resolve(opts: NotationOptions): ResolvedOptions {
 }
 
 /**
- * Formats a number as a plain decimal the parser accepts, round-tripping
+ * Formats a finite number as a plain decimal the parser accepts, round-tripping
  * exactly. Uses the shortest representation (`Number.prototype.toString`), which
  * preserves full precision (so `1/3` → `0.3333333333333333`, not a truncated
- * `0.333333`). Exponential forms (very small magnitudes) are expanded to a plain
- * decimal, and a non-zero value is never collapsed to `0` (which the parser
- * rejects as a non-positive duration).
+ * `0.333333`). Exponential forms — which `toString` emits for very small (e.g.
+ * `1e-21`) or very large (e.g. `1e+21`) magnitudes — are expanded to a plain
+ * decimal, so the renderer NEVER emits a form the parser rejects. Because the
+ * full digits are always preserved, a non-zero value is never collapsed to `0`
+ * (which the parser rejects as a non-positive duration).
  */
 function fmt(n: number): string {
-  if (Number.isInteger(n)) return String(n);
-  const short = n.toString();
-  if (!/[eE]/.test(short)) return short;
-  const expanded = n.toFixed(20).replace(/0+$/, "").replace(/\.$/, "");
-  return expanded === "0" || expanded === "" ? short : expanded;
+  const s = String(n);
+  if (!/[eE]/.test(s)) return s;
+  return expandExponential(s);
+}
+
+/**
+ * Expands a JS exponential string (e.g. "1e-21", "-1.5e+30") to a plain decimal
+ * string carrying the same digits, so `Number.parseFloat` recovers the exact
+ * value. Trailing fractional zeros are trimmed.
+ */
+function expandExponential(s: string): string {
+  const m = /^(-?)(\d+)(?:\.(\d+))?[eE]([+-]?\d+)$/.exec(s);
+  if (!m) return s;
+  const sign = m[1] ?? "";
+  const intDigits = m[2] ?? "0";
+  const fracDigits = m[3] ?? "";
+  const exp = Number.parseInt(m[4] ?? "0", 10);
+  const digits = intDigits + fracDigits;
+  // Position of the decimal point, counted from the left of `digits`.
+  const point = intDigits.length + exp;
+  let body: string;
+  if (point <= 0) {
+    body = `0.${"0".repeat(-point)}${digits}`;
+  } else if (point >= digits.length) {
+    body = digits + "0".repeat(point - digits.length);
+  } else {
+    body = `${digits.slice(0, point)}.${digits.slice(point)}`;
+  }
+  if (body.includes(".")) body = body.replace(/0+$/, "").replace(/\.$/, "");
+  return `${sign}${body}`;
 }
 
 function gcd(a: number, b: number): number {
@@ -103,7 +130,14 @@ function parsePosition(tok: string, beatsPerBar: number): number {
   const beat = Number.parseFloat(beatStr);
   if (!Number.isFinite(bar) || bar < 1) throw new Error(`invalid bar in position: ${tok}`);
   if (!Number.isFinite(beat) || beat < 1) throw new Error(`invalid beat in position: ${tok}`);
-  return (bar - 1) * beatsPerBar + (beat - 1);
+  // Split the 1-based beat into its integer and fractional parts so the `-1`
+  // applies only to the (exact) integer. Recombining `intBeat + frac` into one
+  // float and subtracting 1 injects round-off — e.g. a rendered
+  // "1.3333333333333333" would parse back to 0.33333333333333326 instead of 1/3.
+  const dot = beatStr.indexOf(".");
+  const intBeat = Number.parseInt(dot === -1 ? beatStr : beatStr.slice(0, dot) || "0", 10);
+  const frac = dot === -1 ? 0 : Number.parseFloat(`0.${beatStr.slice(dot + 1)}`);
+  return (bar - 1) * beatsPerBar + (intBeat - 1) + frac;
 }
 
 function parsePitchToken(tok: string): number {
@@ -181,8 +215,16 @@ export function parseNotation(text: string, opts: NotationOptions = {}): GenNote
 
 function renderPosition(start: number, beatsPerBar: number): string {
   const bar = Math.floor(start / beatsPerBar) + 1;
-  const beat = start - (bar - 1) * beatsPerBar + 1;
-  return `${bar}|${fmt(beat)}`;
+  const offset = start - (bar - 1) * beatsPerBar; // 0-based beats within the bar
+  const intOffset = Math.floor(offset);
+  const frac = offset - intOffset;
+  const intBeat = intOffset + 1; // 1-based integer beat
+  // Emit the integer beat and the fractional remainder separately so parsing
+  // can apply the 1-based `-1` to the integer alone (see parsePosition). Adding
+  // 1 to a fractional offset here and subtracting it back there would drift.
+  if (frac === 0) return `${bar}|${intBeat}`;
+  // For 0 < frac < 1, fmt(frac) is "0.xxx"; keep the ".xxx" tail after the beat.
+  return `${bar}|${intBeat}${fmt(frac).slice(1)}`;
 }
 
 function renderDuration(duration: number, beatsPerWholeNote: number): string {

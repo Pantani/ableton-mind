@@ -1,15 +1,18 @@
 /**
  * Read-after-write verification for note mutations (PLAN.md §2, §7).
  *
- * The creator/notation/transform tools append notes via `clip.add_notes` and
- * then must confirm the write actually landed before claiming `verified:true`.
- * `verifyNotesWritten` performs that single extra read (`clip.get_notes`) and
- * checks every intended note is present in the clip's observed state.
+ * The creator/notation/transform tools APPEND notes via `clip.add_notes` and
+ * then must confirm the addition actually landed before claiming
+ * `verified:true`. Mere presence is not enough: a pre-existing note at the same
+ * pitch/start would make a failed or partial append look verified. So
+ * `verifyNotesWritten` verifies the DELTA — it compares a snapshot taken BEFORE
+ * the write with a snapshot read AFTER, and confirms the notes that appeared
+ * (after − before, as a multiset) contain every intended note with matching
+ * fields (pitch, start, duration, velocity) and that the count grew by exactly
+ * the expected number.
  *
- * It is intentionally a containment check (not a full diff): a note counts as
- * present when the clip holds a note with the same pitch at the same start
- * (rounded to sub-beat precision). If the read-back is unavailable or fails,
- * the result is `verified:false` with an explanatory diff — never a silent pass.
+ * Either read failing (the bridge's `clip.get_notes` now raises on read error)
+ * yields `verified:false` with an `unavailable` diff — never a silent pass.
  */
 
 import { z } from "zod";
@@ -23,44 +26,96 @@ const getNotesBridgeResult = z.object({
   rev: z.union([z.string(), z.number()]).optional(),
 });
 
-/** Stable identity for a note: pitch + start quantized to avoid float noise. */
-function noteKey(n: { pitch: number; start: number }): string {
-  return `${n.pitch}@${Math.round(n.start * 1e6)}`;
+/**
+ * Full-field identity for a note: pitch + start + duration + velocity, with the
+ * floats quantized so round-trip noise through Live never splits a match.
+ * Velocity is part of the key (so a wrong-velocity write is NOT verified); an
+ * absent velocity collapses to a stable sentinel on both sides.
+ */
+function fieldKey(n: GenNote): string {
+  const q = (x: number) => Math.round(x * 1e6);
+  const vel = n.velocity === undefined ? "?" : String(Math.round(n.velocity));
+  return `${n.pitch}@${q(n.start)}:d${q(n.duration)}:v${vel}`;
+}
+
+/** Builds a multiset (key → count) over notes. */
+function toCounts(notes: readonly GenNote[]): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const n of notes) {
+    const k = fieldKey(n);
+    m.set(k, (m.get(k) ?? 0) + 1);
+  }
+  return m;
+}
+
+function unavailable(reason: string): VerifyResult {
+  return { ok: false, diff: { field: "readback", intent: "added notes verified", actual: reason } };
 }
 
 /**
- * Reads the target clip back and verifies every note in `expected` is present.
- * Returns a `VerifyResult`: `ok:true, diff:null` when all are found, otherwise
- * `ok:false` with a diff carrying the expected/observed counts (or an
- * `unavailable` marker when the read itself failed).
+ * Reads a clip's notes, returning `null` when the read is unavailable (the
+ * bridge raised). Callers snapshot the target clip with this BEFORE a write so
+ * `verifyNotesWritten` can diff the result.
  */
-export async function verifyNotesWritten(
+export async function snapshotClipNotes(
   bridge: BridgeClient,
   loc: { track_index: number; clip_slot_index: number },
-  expected: readonly GenNote[],
-): Promise<VerifyResult> {
-  let actual: GenNote[];
+): Promise<GenNote[] | null> {
   try {
     const raw = await bridge.call("clip.get_notes", {
       track_index: loc.track_index,
       clip_slot_index: loc.clip_slot_index,
     });
-    actual = getNotesBridgeResult.parse(raw).notes;
+    return getNotesBridgeResult.parse(raw).notes;
   } catch {
-    return {
-      ok: false,
-      diff: { field: "readback", intent: "notes present", actual: "unavailable" },
-    };
+    return null;
+  }
+}
+
+/**
+ * Verifies the DELTA introduced by a note append (PLAN.md §2), not mere
+ * presence. `before` is the clip's notes snapshotted (via `snapshotClipNotes`)
+ * BEFORE the write — `null` when that read failed. This function reads the clip
+ * AFTER, computes the multiset of notes that appeared (after − before), and
+ * returns `ok:true` only when that added set contains every `expected` note
+ * (matching pitch/start/duration/velocity) AND the total note count grew by
+ * exactly `expected.length`. Any read failure → `ok:false` with an
+ * `unavailable` diff.
+ */
+export async function verifyNotesWritten(
+  bridge: BridgeClient,
+  loc: { track_index: number; clip_slot_index: number },
+  expected: readonly GenNote[],
+  before: readonly GenNote[] | null,
+): Promise<VerifyResult> {
+  if (before === null) return unavailable("before-read unavailable");
+  const after = await snapshotClipNotes(bridge, loc);
+  if (after === null) return unavailable("after-read unavailable");
+
+  // Multiset delta: notes present in `after` beyond what `before` already held.
+  const budget = toCounts(before);
+  const added = new Map<string, number>();
+  for (const n of after) {
+    const k = fieldKey(n);
+    const b = budget.get(k) ?? 0;
+    if (b > 0) budget.set(k, b - 1);
+    else added.set(k, (added.get(k) ?? 0) + 1);
   }
 
-  const present = new Set(actual.map(noteKey));
-  let missing = 0;
-  for (const n of expected) {
-    if (!present.has(noteKey(n))) missing += 1;
+  // Every intended note must be accounted for in the added multiset.
+  let matched = 0;
+  for (const e of expected) {
+    const k = fieldKey(e);
+    const r = added.get(k) ?? 0;
+    if (r > 0) {
+      added.set(k, r - 1);
+      matched += 1;
+    }
   }
-  if (missing === 0) return { ok: true, diff: null };
-  return {
-    ok: false,
-    diff: { field: "notes", intent: expected.length, actual: expected.length - missing },
-  };
+
+  const countDelta = after.length - before.length;
+  if (matched === expected.length && countDelta === expected.length) {
+    return { ok: true, diff: null };
+  }
+  return { ok: false, diff: { field: "notes", intent: expected.length, actual: matched } };
 }
