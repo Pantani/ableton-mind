@@ -33,6 +33,18 @@ export const MAX_FFT_SIZE = 1 << 15; // 32768
  */
 export const MAX_SPECTROGRAM_ANALYSIS_BYTES = 1024 * 1024 * 1024; // 1 GiB
 
+/**
+ * Hard ceiling on the FRAME COUNT, independent of the byte projection. A tiny
+ * fftSize (e.g. 2) with hop=1 keeps per-frame arrays small enough to slip under
+ * {@link MAX_SPECTROGRAM_ANALYSIS_BYTES} while still producing tens of millions
+ * of frames — each a separate typed array whose object overhead the byte
+ * projection ignores, which would exhaust memory and block the event loop. The
+ * output image is pooled to `maxWidth` columns regardless, so no legitimate
+ * preview needs this many frames: a 600 s / 48 kHz file at the default hop is
+ * ~112k frames, well under this cap; the pathological hop=1 cases are rejected.
+ */
+export const MAX_SPECTROGRAM_FRAMES = 1 << 20; // 1,048,576
+
 const BYTES_PER_F64 = 8;
 
 export interface SpectrogramOptions {
@@ -97,6 +109,14 @@ export function spectrogramMatrix(
   // covers the dB columns renderSpectrogram retains in parallel.
   const lastStart = Math.max(0, n - fftSize);
   const frameCount = lastStart === 0 ? 1 : Math.floor(lastStart / hop) + 1;
+  // Bound the frame count first: a small fftSize with a tiny hop can keep the
+  // byte projection low while generating a ruinous number of frame arrays.
+  if (frameCount > MAX_SPECTROGRAM_FRAMES) {
+    throw new Error(
+      `spectrogramMatrix: ${frameCount} frames exceed the max of ${MAX_SPECTROGRAM_FRAMES} ` +
+        `(hop ${hop} is too small for a ${n}-sample signal); use a larger hop or fftSize`,
+    );
+  }
   const projectedBytes = frameCount * (bins + fftSize / 2) * BYTES_PER_F64;
   if (projectedBytes > MAX_SPECTROGRAM_ANALYSIS_BYTES) {
     throw new Error(

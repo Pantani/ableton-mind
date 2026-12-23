@@ -45,6 +45,13 @@ const parser = new XMLParser({
   attributeNamePrefix: "@_",
   parseAttributeValue: false, // keep raw strings; callers coerce explicitly
   allowBooleanAttributes: true,
+  // fast-xml-parser 5.x stopped decoding NUMERIC character references
+  // (`&#38;` → `&`, `&#39;` → `'`) by default, unlike 4.x. Ableton writes those
+  // into user-visible names, so without this a preset name like "A&#38;B" would
+  // reach device_name (adv.ts) as escaped text. `htmlEntities` restores numeric
+  // + named decoding; `parseAttributeValue` stays false so values like "001"
+  // remain strings.
+  htmlEntities: true,
   // Ableton XML is deep but not namespaced; defaults are fine otherwise.
 });
 

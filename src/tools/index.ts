@@ -14,6 +14,8 @@
 
 import type { ToolDefinition } from "../server/define-tool.js";
 
+import { TOOL_TOOLSETS, type Toolset, resolveActiveToolsets } from "./toolsets.js";
+
 import { arrangementAddAutomationPointTool } from "./arrangement.js";
 import { audioAnalyzeTool, audioSpectrogramTool } from "./audio.js";
 import { browserGetCategoriesTool, browserLoadItemTool } from "./browser.js";
@@ -114,103 +116,114 @@ export {
 
 // ---------- toolsets ---------------------------------------------------------
 
-/** All valid toolset names. */
-export const ALL_TOOLSETS = [
-  "core",
-  "arrange",
-  "create",
-  "mix",
-  "racks",
-  "modulation",
-  "offline",
-  "audio",
-  "perform",
-  "midimap",
-  "meta",
-] as const;
-
-export type Toolset = (typeof ALL_TOOLSETS)[number];
-
-/** Toolsets that always load, even when a subset is selected. */
-export const ALWAYS_ON_TOOLSETS: readonly Toolset[] = ["meta"];
+// Toolset names, the always-on set and the membership table live in the
+// dependency-free `./toolsets.js` so a tool (e.g. list_prompts) can resolve the
+// active selection without importing this registry (which would form a
+// tool → registry → tool cycle). Re-exported here for backward-compatible
+// importers.
+export { ALL_TOOLSETS, ALWAYS_ON_TOOLSETS } from "./toolsets.js";
+export type { Toolset } from "./toolsets.js";
 
 export interface ToolsetEntry {
   tool: ToolDefinition;
   toolset: Toolset;
 }
 
-// `tool` is typed `unknown` here so concrete `ToolDefinition<Zod…>` values
-// assign without the generic-variance clash; `toolset` stays checked against
-// `Toolset` to catch typos. The whole array is then widened once below.
-const registry: { tool: unknown; toolset: Toolset }[] = [
+// Every registered tool object. The toolset of each is looked up by name from
+// `TOOL_TOOLSETS` (the dependency-free source of truth), and the two are
+// cross-checked below so neither can silently drift from the other.
+// `unknown` sidesteps the generic-variance clash between concrete
+// `ToolDefinition<Zod…>` values; the array is widened once in `allTools`.
+const ALL_TOOL_OBJECTS: unknown[] = [
   // meta / always-on: discovery + background-job polling.
-  { tool: listPromptsTool, toolset: "meta" },
-  { tool: listResourcesTool, toolset: "meta" },
-  { tool: jobStatusTool, toolset: "meta" },
-  { tool: jobCancelTool, toolset: "meta" },
+  listPromptsTool,
+  listResourcesTool,
+  jobStatusTool,
+  jobCancelTool,
   // core: transport
-  { tool: playTool, toolset: "core" },
-  { tool: stopTool, toolset: "core" },
-  { tool: setTempoTool, toolset: "core" },
+  playTool,
+  stopTool,
+  setTempoTool,
   // core: track
-  { tool: trackListTool, toolset: "core" },
-  { tool: trackGetInfoTool, toolset: "core" },
-  { tool: trackCreateTool, toolset: "core" },
-  { tool: trackUpsertTool, toolset: "core" },
-  { tool: trackSetNameTool, toolset: "core" },
-  { tool: trackSetVolumeTool, toolset: "core" },
+  trackListTool,
+  trackGetInfoTool,
+  trackCreateTool,
+  trackUpsertTool,
+  trackSetNameTool,
+  trackSetVolumeTool,
   // core: clip
-  { tool: createMidiClipTool, toolset: "core" },
-  { tool: clipAddNotesTool, toolset: "core" },
-  { tool: clipFireTool, toolset: "core" },
-  { tool: clipStopTool, toolset: "core" },
-  { tool: clipSetNameTool, toolset: "core" },
-  { tool: clipSetLoopTool, toolset: "core" },
-  { tool: clipSetEnvelopeTool, toolset: "core" },
+  createMidiClipTool,
+  clipAddNotesTool,
+  clipFireTool,
+  clipStopTool,
+  clipSetNameTool,
+  clipSetLoopTool,
+  clipSetEnvelopeTool,
   // core: scene
-  { tool: sceneFireTool, toolset: "core" },
+  sceneFireTool,
   // core: introspection
-  { tool: sessionGetInfoTool, toolset: "core" },
-  { tool: sessionLinkStatusTool, toolset: "core" },
-  { tool: sessionSnapshotTool, toolset: "core" },
-  { tool: sessionDiffTool, toolset: "core" },
-  { tool: renderPreviewTool, toolset: "core" },
+  sessionGetInfoTool,
+  sessionLinkStatusTool,
+  sessionSnapshotTool,
+  sessionDiffTool,
+  renderPreviewTool,
   // core: browser
-  { tool: browserGetCategoriesTool, toolset: "core" },
-  { tool: browserLoadItemTool, toolset: "core" },
+  browserGetCategoriesTool,
+  browserLoadItemTool,
   // core: device
-  { tool: deviceGetParametersTool, toolset: "core" },
-  { tool: deviceSetParameterTool, toolset: "core" },
-  { tool: deviceInspectPatcherTool, toolset: "core" },
-  { tool: deviceInspectPluginTool, toolset: "core" },
+  deviceGetParametersTool,
+  deviceSetParameterTool,
+  deviceInspectPatcherTool,
+  deviceInspectPluginTool,
   // arrange: arrangement / automation
-  { tool: arrangementAddAutomationPointTool, toolset: "arrange" },
+  arrangementAddAutomationPointTool,
   // create: recipes
-  { tool: listRecipesTool, toolset: "create" },
-  { tool: applyRecipeTool, toolset: "create" },
+  listRecipesTool,
+  applyRecipeTool,
   // create: generators
-  { tool: genEuclidTool, toolset: "create" },
-  { tool: genProgressionTool, toolset: "create" },
-  { tool: genVoiceledMelodyTool, toolset: "create" },
-  { tool: genWalkingBassTool, toolset: "create" },
-  { tool: transformNotesTool, toolset: "create" },
+  genEuclidTool,
+  genProgressionTool,
+  genVoiceledMelodyTool,
+  genWalkingBassTool,
+  transformNotesTool,
   // create: notation
-  { tool: clipWriteNotationTool, toolset: "create" },
-  { tool: clipReadNotationTool, toolset: "create" },
+  clipWriteNotationTool,
+  clipReadNotationTool,
   // offline: .als/.adv inspection (no running Live needed)
-  { tool: offlineInspectAlsTool, toolset: "offline" },
-  { tool: offlineInspectAdvTool, toolset: "offline" },
+  offlineInspectAlsTool,
+  offlineInspectAdvTool,
   // audio: loudness (LUFS) + spectrogram preview of an audio file
-  { tool: audioAnalyzeTool, toolset: "audio" },
-  { tool: audioSpectrogramTool, toolset: "audio" },
+  audioAnalyzeTool,
+  audioSpectrogramTool,
   // perform: Push
-  { tool: pushSetPadColorTool, toolset: "perform" },
-  { tool: pushSetButtonLedTool, toolset: "perform" },
-  { tool: pushSetModeTool, toolset: "perform" },
+  pushSetPadColorTool,
+  pushSetButtonLedTool,
+  pushSetModeTool,
 ];
 
-/** Full registry with each tool's toolset. */
-export const TOOL_REGISTRY = registry as unknown as ToolsetEntry[];
+/**
+ * Full registry pairing each tool object with its toolset. Built from
+ * `TOOL_TOOLSETS`, with a two-way drift guard: every registered tool must have
+ * a toolset entry, and every entry must name a registered tool. A mismatch
+ * throws at module load so it surfaces in tests, never at request time.
+ */
+export const TOOL_REGISTRY: ToolsetEntry[] = (() => {
+  const tools = ALL_TOOL_OBJECTS as ToolDefinition[];
+  const seen = new Set<string>();
+  const entries = tools.map((tool) => {
+    const toolset = TOOL_TOOLSETS[tool.name];
+    if (toolset === undefined) {
+      throw new Error(`tool "${tool.name}" has no toolset entry in TOOL_TOOLSETS`);
+    }
+    seen.add(tool.name);
+    return { tool, toolset };
+  });
+  const orphans = Object.keys(TOOL_TOOLSETS).filter((name) => !seen.has(name));
+  if (orphans.length > 0) {
+    throw new Error(`TOOL_TOOLSETS names unregistered tools: ${orphans.join(", ")}`);
+  }
+  return entries;
+})();
 
 /** The full tool list (every toolset). Backward-compatible export. */
 export const allTools: ToolDefinition[] = TOOL_REGISTRY.map((e) => e.tool);
@@ -226,35 +239,19 @@ export interface ToolsetResolution {
   mode: "all" | "subset";
 }
 
-function isToolset(name: string): name is Toolset {
-  return (ALL_TOOLSETS as readonly string[]).includes(name);
-}
-
 /**
- * Resolves which tools to load from an `ABLETON_MIND_TOOLSETS` value.
- * Pure: performs no logging or I/O — the caller logs `active`/`unknown`.
+ * Resolves which tool OBJECTS to load from an `ABLETON_MIND_TOOLSETS` value.
+ * Delegates the pure toolset math to `resolveActiveToolsets` and filters the
+ * registry; the caller logs `active`/`unknown`.
  */
 export function resolveEnabledTools(
   raw: string | undefined = process.env.ABLETON_MIND_TOOLSETS,
 ): ToolsetResolution {
-  const trimmed = (raw ?? "").trim();
-  if (trimmed === "") {
-    return { tools: allTools, active: [...ALL_TOOLSETS], unknown: [], mode: "all" };
+  const { active, unknown, mode } = resolveActiveToolsets(raw);
+  if (mode === "all") {
+    return { tools: allTools, active, unknown, mode };
   }
-
-  const names = trimmed
-    .split(",")
-    .map((s) => s.trim().toLowerCase())
-    .filter((s) => s.length > 0);
-
-  const selected = new Set<Toolset>();
-  const unknown: string[] = [];
-  for (const name of names) {
-    if (isToolset(name)) selected.add(name);
-    else unknown.push(name);
-  }
-
-  const active = new Set<Toolset>([...selected, ...ALWAYS_ON_TOOLSETS]);
-  const tools = TOOL_REGISTRY.filter((e) => active.has(e.toolset)).map((e) => e.tool);
-  return { tools, active: [...active], unknown, mode: "subset" };
+  const activeSet = new Set<Toolset>(active);
+  const tools = TOOL_REGISTRY.filter((e) => activeSet.has(e.toolset)).map((e) => e.tool);
+  return { tools, active, unknown, mode };
 }

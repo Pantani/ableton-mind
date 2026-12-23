@@ -141,12 +141,16 @@ export function decodeWav(input: Buffer, limits: WavDecodeLimits = DEFAULT_WAV_L
   if (!fmtSpan) {
     throw new WavDecodeError("missing 'fmt ' chunk");
   }
-  // parseFmt validates the minimum size; a short fmt chunk fails there.
-  const fmt = parseFmt(
-    input,
-    fmtSpan.dataOffset,
-    Math.min(fmtSpan.declaredSize, fmtSpan.availableSize),
-  );
+  // Reject a 'fmt ' chunk that declares more bytes than the file actually holds
+  // (e.g. declares 32 but only 16 are present before EOF). Clamping with
+  // Math.min would silently accept the truncated header; mirror the 'data'
+  // truncation guard instead. parseFmt then validates the minimum declared size.
+  if (fmtSpan.declaredSize > fmtSpan.availableSize) {
+    throw new WavDecodeError(
+      `'fmt ' chunk declares ${fmtSpan.declaredSize} bytes but only ${fmtSpan.availableSize} are present (truncated file)`,
+    );
+  }
+  const fmt = parseFmt(input, fmtSpan.dataOffset, fmtSpan.declaredSize);
 
   if (fmt.formatTag !== WAVE_FORMAT_PCM && fmt.formatTag !== WAVE_FORMAT_IEEE_FLOAT) {
     const tag = fmt.formatTag.toString(16);
@@ -215,14 +219,17 @@ export function decodeWav(input: Buffer, limits: WavDecodeLimits = DEFAULT_WAV_L
     );
   }
 
-  // Validate the projected decoded allocation (one float per PCM sample across
-  // all channels) BEFORE allocating the sample arrays. The equivalent raw
-  // payload must fit the same cap that bounds the on-disk payload.
+  // Validate the ACTUAL decoded allocation BEFORE allocating the sample arrays.
+  // Samples are stored as Float32 (4 bytes each), which for sub-32-bit PCM is
+  // LARGER than the on-disk payload — an 8-byte 16-bit payload expands to a
+  // 16-byte Float32Array — so bounding the input size (dataSize, checked above)
+  // is not enough. Bound `totalSamples × Float32Array.BYTES_PER_ELEMENT`, the
+  // real memory the decoder is about to request.
   const totalSamples = frames * fmt.channels;
-  if (totalSamples * bytesPerSample > limits.maxDataBytes) {
+  const decodedBytes = totalSamples * Float32Array.BYTES_PER_ELEMENT;
+  if (decodedBytes > limits.maxDataBytes) {
     throw new WavDecodeError(
-      `decoded sample data ${totalSamples * bytesPerSample} bytes exceeds limit of ` +
-        `${limits.maxDataBytes} bytes`,
+      `decoded sample data ${decodedBytes} bytes exceeds limit of ${limits.maxDataBytes} bytes`,
     );
   }
 

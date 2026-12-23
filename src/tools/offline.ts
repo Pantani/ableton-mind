@@ -14,7 +14,8 @@
  * src/tools/index.ts — this file does NOT touch the registry).
  */
 
-import { readFileSync, statSync } from "node:fs";
+import { Buffer } from "node:buffer";
+import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { extname, resolve } from "node:path";
 
 import { z } from "zod";
@@ -80,41 +81,63 @@ function readForExt(rawPath: string, expectedExt: string): { abs: string; buf: B
     throw new OfflineInspectError("parse_failed", `expected a ${expectedExt} file, got "${abs}"`);
   }
 
-  let stat: ReturnType<typeof statSync>;
+  // Open the file ONCE and read through the descriptor, so a file that grows or
+  // is swapped after an initial stat cannot slip past the size bound (TOCTOU).
+  // `.als`/`.adv` are gzip and cannot expand on decompression, so any on-disk
+  // file larger than the decompressed cap could never pass decode anyway — reuse
+  // that same limit here.
+  let fd: number;
   try {
-    stat = statSync(abs);
+    fd = openSync(abs, "r");
   } catch (err) {
     throw new OfflineInspectError(
       "parse_failed",
-      `cannot stat file "${abs}": ${(err as Error).message}`,
-    );
-  }
-  if (!stat.isFile()) {
-    throw new OfflineInspectError("parse_failed", `not a regular file: "${abs}"`);
-  }
-
-  // Bound the read via the file size (stat-and-cap) BEFORE loading the bytes, so
-  // a large regular file (e.g. a non-gzip blob renamed to .als) is rejected
-  // without reading it all into memory first. `.als`/`.adv` are gzip and cannot
-  // expand on decompression, so any on-disk file larger than the decompressed
-  // cap could never pass decode anyway — reuse that same limit here.
-  if (stat.size > MAX_DECOMPRESSED_BYTES) {
-    throw new OfflineInspectError(
-      "too_large",
-      `file "${abs}" is ${stat.size} bytes, exceeding the ${MAX_DECOMPRESSED_BYTES}-byte input limit`,
+      `cannot open file "${abs}": ${(err as Error).message}`,
     );
   }
 
-  let buf: Buffer;
   try {
-    buf = readFileSync(abs);
+    const stat = fstatSync(fd);
+    if (!stat.isFile()) {
+      throw new OfflineInspectError("parse_failed", `not a regular file: "${abs}"`);
+    }
+    if (stat.size > MAX_DECOMPRESSED_BYTES) {
+      throw new OfflineInspectError(
+        "too_large",
+        `file "${abs}" is ${stat.size} bytes, exceeding the ${MAX_DECOMPRESSED_BYTES}-byte input limit`,
+      );
+    }
+
+    // Read at most the limit + 1 byte off the descriptor. If that extra byte
+    // materializes, the file grew past the cap after fstat — reject it rather
+    // than loading an unbounded amount into memory.
+    const maxRead = MAX_DECOMPRESSED_BYTES + 1;
+    const chunk = Buffer.allocUnsafe(maxRead);
+    let total = 0;
+    let read = 0;
+    do {
+      read = readSync(fd, chunk, total, maxRead - total, total);
+      total += read;
+    } while (read > 0 && total < maxRead);
+
+    if (total > MAX_DECOMPRESSED_BYTES) {
+      throw new OfflineInspectError(
+        "too_large",
+        `file "${abs}" exceeds the ${MAX_DECOMPRESSED_BYTES}-byte input limit (grew after stat)`,
+      );
+    }
+
+    // Copy out exactly the bytes read; the oversized scratch buffer is released.
+    return { abs, buf: Buffer.from(chunk.subarray(0, total)) };
   } catch (err) {
+    if (err instanceof OfflineInspectError) throw err;
     throw new OfflineInspectError(
       "parse_failed",
       `cannot read file "${abs}": ${(err as Error).message}`,
     );
+  } finally {
+    closeSync(fd);
   }
-  return { abs, buf };
 }
 
 export const offlineInspectAlsTool = defineTool({

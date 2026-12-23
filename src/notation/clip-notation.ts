@@ -213,31 +213,35 @@ export function parseNotation(text: string, opts: NotationOptions = {}): GenNote
 
 // ---------- render -----------------------------------------------------------
 
-/** Epsilon for snapping bar-boundary float residue to an exact beat grid. */
+/** Epsilon bounding the invalid negative float residue from the bar subtraction. */
 const BEAT_EPSILON = 1e-9;
 
 /**
- * Snaps a beat offset that is within `BEAT_EPSILON` of an integer to that exact
- * integer (and a near-zero residue to 0). With a fractional `beatsPerBar` the
- * subtraction `start - (bar-1)*beatsPerBar` can leave a tiny residue like
- * `-2.22e-16` (e.g. start=1.7, beatsPerBar=0.1), which would otherwise floor to
- * `-1`/`0` and render an invalid `bar|0.999…` position the parser rejects.
- * Legitimate fractions (e.g. 1/3 ≈ 0.333) are far from any integer and pass
- * through untouched, so round-trip precision is preserved.
+ * Clamps ONLY the invalid residue of the bar subtraction
+ * `start - (bar-1)*beatsPerBar` to 0. With a fractional `beatsPerBar` that
+ * subtraction can leave a tiny NEGATIVE residue (e.g. `-2.22e-16` for start=1.7,
+ * beatsPerBar=0.1), which would otherwise floor to `-1` and render an invalid
+ * `bar|0.999…` position (beat < 1) the parser rejects. Only a near-zero negative
+ * residue is corrected.
+ *
+ * A genuine NON-NEGATIVE fractional offset is left exactly as-is — including one
+ * a hair below an integer such as `3.9999999999` — so the start round-trips
+ * precisely instead of being snapped up to the next beat (which would shift the
+ * timing). Normalizing those would trade a real timing bug for a cosmetic one.
  */
-function snapBeatOffset(offset: number): number {
-  const nearest = Math.round(offset);
-  const snapped = Math.abs(offset - nearest) < BEAT_EPSILON ? nearest : offset;
-  // Normalize a possible -0 (from Math.round of a tiny negative) to 0.
-  return snapped === 0 ? 0 : snapped;
+function normalizeBeatOffset(offset: number): number {
+  if (offset < 0 && offset > -BEAT_EPSILON) return 0;
+  // Collapse a possible -0 to 0 so it never renders oddly.
+  return offset === 0 ? 0 : offset;
 }
 
 function renderPosition(start: number, beatsPerBar: number): string {
   const bar = Math.floor(start / beatsPerBar) + 1;
-  // 0-based beats within the bar; snap away bar-boundary float residue BEFORE
+  // 0-based beats within the bar; clear only the invalid negative residue BEFORE
   // splitting into integer beat + fraction, so a value a hair below 0 does not
-  // produce beat 0 or an invalid rendered position.
-  const offset = snapBeatOffset(start - (bar - 1) * beatsPerBar);
+  // produce beat 0 or an invalid rendered position. Valid fractional offsets are
+  // preserved exactly (see normalizeBeatOffset).
+  const offset = normalizeBeatOffset(start - (bar - 1) * beatsPerBar);
   const intOffset = Math.floor(offset);
   const frac = offset - intOffset;
   const intBeat = intOffset + 1; // 1-based integer beat

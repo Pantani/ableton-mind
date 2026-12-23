@@ -42,13 +42,26 @@ const PRESET_WRAPPER_TAGS = new Set([
 ]);
 
 /**
+ * A device-bearing node carries an `@_Id` attribute — Live assigns one to every
+ * device in a chain. Preset metadata tags (`UserName`, `LomId`, …) do not, so
+ * requiring `@_Id` keeps the fallback from mistaking metadata for a device.
+ */
+function isDeviceNode(value: unknown): boolean {
+  for (const item of Array.isArray(value) ? value : [value]) {
+    if (isObj(item) && "@_Id" in item) return true;
+  }
+  return false;
+}
+
+/**
  * The device class is the XML tag directly under the preset's `Device`
  * wrapper (e.g. `Eq8`, `Compressor2`, `PluginDevice`). We first resolve the
  * device-bearing node (`Device` when present, else the preset root), then
- * return its first non-attribute child that is an actual device — skipping the
- * known preset-wrapper tags. If none is found (e.g. an empty
- * `<GroupDevicePreset/>`), return `undefined` so the caller reports the
- * limitation rather than reporting the wrapper as the class.
+ * return its first child that is an actual device — skipping attributes, the
+ * known preset-wrapper tags, AND any non-device node (one without an `@_Id`, so
+ * bare metadata like `<UserName/>` is never returned). If none is found (e.g. an
+ * empty `<GroupDevicePreset/>` or a preset with only metadata), return
+ * `undefined` so the caller reports the limitation rather than a wrong class.
  */
 function readDeviceClass(root: XmlNode): string | undefined {
   const deviceWrapper = findFirst(root, "Device");
@@ -56,6 +69,7 @@ function readDeviceClass(root: XmlNode): string | undefined {
   for (const key of Object.keys(candidate)) {
     if (key.startsWith("@_")) continue;
     if (PRESET_WRAPPER_TAGS.has(key)) continue;
+    if (!isDeviceNode(candidate[key])) continue;
     return key;
   }
   return undefined;

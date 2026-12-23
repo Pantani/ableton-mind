@@ -97,6 +97,18 @@ describe("clip notation parse/render", () => {
     expect(renderNotation(back, opts)).toBe(text);
   });
 
+  it("preserves a near-integer fractional start instead of snapping it up", () => {
+    // start=3.9999999999 (default beatsPerBar=4) is a genuine non-negative
+    // fractional offset a hair below beat 5. It must NOT snap to `1|5` (which
+    // parses back to start=4, shifting the timing); it round-trips exactly.
+    const n: GenNote[] = [{ pitch: 60, start: 3.9999999999, duration: 1, velocity: 100 }];
+    const text = renderNotation(n);
+    expect(text).toContain("1|4.9999999999"); // beat 4 + .9999999999, not `1|5`
+    const back = parseNotation(text);
+    expect(back[0]?.start).toBe(3.9999999999);
+    expect(back[0]?.start).not.toBe(4);
+  });
+
   it("renders a near-fraction duration as a decimal so it round-trips exactly", () => {
     // 1.0000000001 beats is within the fraction tolerance of 1/4 (= 1 beat), but
     // emitting `1/4` would parse back to 1 — lossy. It must fall back to the

@@ -155,10 +155,30 @@ describe("inspectAdv (pure)", () => {
     expect(s.warnings).toEqual([]);
   });
 
+  it("decodes numeric and named character references in a preset name", () => {
+    // fast-xml-parser 5.x stopped decoding numeric refs (&#38; &#39;) by default.
+    // A preset name mixing numeric and named refs must reach device_name fully
+    // decoded, while a numeric-looking value stays a string (parseAttributeValue
+    // is off).
+    const xml = `<?xml version="1.0"?><Ableton><Device><Eq8 Id="0"><UserName Value="A&#38;B &#39;x&#39; &amp;q &lt;z"/><Gain><Manual Value="001"/></Gain></Eq8></Device></Ableton>`;
+    const s = inspectAdv(gzipSync(Buffer.from(xml, "utf8")));
+    expect(s.device_name).toBe("A&B 'x' &q <z");
+    expect(s.parameters).toEqual([{ name: "Gain", value: "001" }]);
+  });
+
   it("does not report a preset wrapper as the device class", () => {
     // An empty <GroupDevicePreset/> has no device-bearing node: the class must
     // be undefined (with a warning), NOT the wrapper tag.
     const xml = `<?xml version="1.0"?><Ableton><GroupDevicePreset/></Ableton>`;
+    const s = inspectAdv(gzipSync(Buffer.from(xml, "utf8")));
+    expect(s.device_class).toBeUndefined();
+    expect(s.warnings).toContain("could not determine device class");
+  });
+
+  it("does not report bare metadata (no device node) as the device class", () => {
+    // A node with only metadata and no device (no `@_Id`-bearing child) must not
+    // have its first tag reported as the class.
+    const xml = `<?xml version="1.0"?><Ableton><UserName Value="test"/></Ableton>`;
     const s = inspectAdv(gzipSync(Buffer.from(xml, "utf8")));
     expect(s.device_class).toBeUndefined();
     expect(s.warnings).toContain("could not determine device class");

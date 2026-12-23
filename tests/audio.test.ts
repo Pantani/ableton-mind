@@ -18,6 +18,7 @@ import {
 } from "../src/audio/lufs.js";
 import {
   MAX_FFT_SIZE,
+  MAX_SPECTROGRAM_FRAMES,
   dominantBin,
   renderSpectrogram,
   spectrogramMatrix,
@@ -194,6 +195,43 @@ describe("decodeWav", () => {
     expect(() => decodeWav(wav)).toThrow(WavDecodeError);
     expect(() => decodeWav(wav)).toThrow(/blockAlign/);
   });
+
+  it("rejects a truncated 'fmt ' chunk even when the data chunk comes first", () => {
+    // Layout: complete `data` chunk, then a `fmt ` chunk that DECLARES 32 bytes
+    // but only 16 are present before EOF. Clamping the fmt size with Math.min
+    // would accept the truncated header; it must be rejected.
+    const buf = Buffer.alloc(48);
+    buf.write("RIFF", 0, "ascii");
+    buf.writeUInt32LE(40, 4); // 48 − 8
+    buf.write("WAVE", 8, "ascii");
+    // data chunk first: 4-byte payload (2 mono 16-bit frames).
+    buf.write("data", 12, "ascii");
+    buf.writeUInt32LE(4, 16);
+    // 4 payload bytes at 20..23 (left as zero silence).
+    // fmt chunk declaring 32 bytes but carrying only 16 (reaches EOF at 48).
+    buf.write("fmt ", 24, "ascii");
+    buf.writeUInt32LE(32, 28); // DECLARED 32 — truncated
+    buf.writeUInt16LE(1, 32); // PCM
+    buf.writeUInt16LE(1, 34); // mono
+    buf.writeUInt32LE(8000, 36); // sampleRate
+    buf.writeUInt32LE(16000, 40); // byteRate
+    buf.writeUInt16LE(2, 44); // blockAlign
+    buf.writeUInt16LE(16, 46); // bitsPerSample
+    expect(() => decodeWav(buf)).toThrow(WavDecodeError);
+    expect(() => decodeWav(buf)).toThrow(/truncated/);
+  });
+
+  it("bounds the Float32 allocation, not just the on-disk payload", () => {
+    // 4 mono 16-bit frames: 8 bytes on disk, but 4 × Float32 = 16 bytes decoded.
+    // With a 12-byte cap the on-disk payload (8) passes while the real Float32
+    // allocation (16) must be rejected.
+    const wav = encodeWav16([new Float32Array([0.1, -0.2, 0.3, -0.4])], 8000);
+    expect(() => decodeWav(wav, { maxDurationSec: 600, maxDataBytes: 12 })).toThrow(
+      /decoded sample data 16 bytes exceeds/,
+    );
+    // The same file decodes fine under the default (generous) limits.
+    expect(decodeWav(wav).frames).toBe(4);
+  });
 });
 
 // ---- LUFS (BS.1770-4) -------------------------------------------------------
@@ -296,6 +334,14 @@ describe("spectrogram", () => {
   it("rejects an fftSize beyond the maximum", () => {
     const sig = new Float32Array(1024);
     expect(() => spectrogramMatrix(sig, SR, { fftSize: MAX_FFT_SIZE * 2 })).toThrow(/max/);
+  });
+
+  it("rejects a frame count beyond the cap even when bytes stay small", () => {
+    // fftSize=2, hop=1: per-frame arrays are tiny so the byte projection stays
+    // low, but the frame count itself would be ruinous. The frame cap rejects it
+    // before allocating ~1M+ typed arrays.
+    const huge = new Float32Array(MAX_SPECTROGRAM_FRAMES + 3);
+    expect(() => spectrogramMatrix(huge, SR, { fftSize: 2, hop: 1 })).toThrow(/frames exceed/);
   });
 
   it("encodes a valid PNG with the requested dimensions", () => {
