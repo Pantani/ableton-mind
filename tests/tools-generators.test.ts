@@ -19,23 +19,45 @@ function bridge(call: BridgeClient["call"]): BridgeClient {
   return { call };
 }
 
-/** A bridge that echoes add_notes count and asserts the method. */
-function addNotesEcho() {
+/**
+ * A bridge that appends notes on `clip.add_notes` and serves them back on
+ * `clip.get_notes`, so the tools' read-after-write verification observes the
+ * notes it just wrote (verified:true).
+ */
+function clipBridge() {
+  const store = new Map<string, Array<Record<string, unknown>>>();
   return vi.fn(async (method: string, params: unknown) => {
-    expect(method).toBe("clip.add_notes");
-    const p = params as { track_index: number; clip_slot_index: number; notes: unknown[] };
-    return {
-      changed: true,
-      added: p.notes.length,
-      track_index: p.track_index,
-      clip_slot_index: p.clip_slot_index,
+    const p = params as {
+      track_index: number;
+      clip_slot_index: number;
+      notes?: Array<Record<string, unknown>>;
     };
+    const key = `${p.track_index}:${p.clip_slot_index}`;
+    if (method === "clip.add_notes") {
+      const existing = store.get(key) ?? [];
+      store.set(key, [...existing, ...(p.notes ?? [])]);
+      return {
+        changed: true,
+        added: (p.notes ?? []).length,
+        track_index: p.track_index,
+        clip_slot_index: p.clip_slot_index,
+      };
+    }
+    if (method === "clip.get_notes") {
+      return { notes: store.get(key) ?? [], rev: "r1" };
+    }
+    throw new Error(`unexpected bridge method: ${method}`);
   });
+}
+
+/** Counts how many times the mocked bridge was called with a given method. */
+function methodCalls(call: ReturnType<typeof clipBridge>, method: string): number {
+  return call.mock.calls.filter((c) => c[0] === method).length;
 }
 
 describe("gen_euclid", () => {
   it("writes the euclidean notes via clip.add_notes", async () => {
-    const call = addNotesEcho();
+    const call = clipBridge();
     const ctx = createToolContext(bridge(call as BridgeClient["call"]));
     const r = await genEuclidTool.handler(
       {
@@ -69,7 +91,7 @@ describe("gen_euclid", () => {
 
 describe("gen_progression / melody / bass", () => {
   it("gen_progression writes block chords", async () => {
-    const call = addNotesEcho();
+    const call = clipBridge();
     const ctx = createToolContext(bridge(call as BridgeClient["call"]));
     const r = await genProgressionTool.handler(
       {
@@ -86,11 +108,12 @@ describe("gen_progression / melody / bass", () => {
     if ("status" in r) throw new Error("unexpected running job");
     expect(r.added).toBe(12); // 4 triads × 3 notes
     expect(r.notes.slice(0, 3).map((n) => n.pitch)).toEqual([60, 64, 67]);
-    expect(call).toHaveBeenCalledOnce();
+    expect(methodCalls(call, "clip.add_notes")).toBe(1);
+    expect(r.verified).toBe(true); // verified from read-back, not `added`
   });
 
   it("gen_voiceled_melody writes a melody", async () => {
-    const call = addNotesEcho();
+    const call = clipBridge();
     const ctx = createToolContext(bridge(call as BridgeClient["call"]));
     const r = await genVoiceledMelodyTool.handler(
       {
@@ -112,7 +135,7 @@ describe("gen_progression / melody / bass", () => {
   });
 
   it("gen_walking_bass writes a bass line", async () => {
-    const call = addNotesEcho();
+    const call = clipBridge();
     const ctx = createToolContext(bridge(call as BridgeClient["call"]));
     const r = await genWalkingBassTool.handler(
       {
@@ -172,17 +195,44 @@ describe("transform_notes", () => {
     expect(r.notes.map((n) => n.pitch)).toEqual([64, 60]);
   });
 
-  it("writes back to a target clip when asked", async () => {
-    const calls: string[] = [];
+  it("writes back to a target clip when asked (and verifies via read-back)", async () => {
+    const call = clipBridge();
+    const ctx = createToolContext(bridge(call as BridgeClient["call"]));
+    const r = await transformNotesTool.handler(
+      {
+        op: "transpose",
+        notes: [{ pitch: 60, start: 0, duration: 1, velocity: 100 }],
+        semitones: 12,
+        target_track_index: 3,
+        target_clip_slot_index: 4,
+      },
+      ctx,
+    );
+    if ("status" in r || r.wrote !== true) throw new Error("expected write result");
+    // Writes once, then reads the target back to verify.
+    expect(methodCalls(call, "clip.add_notes")).toBe(1);
+    expect(methodCalls(call, "clip.get_notes")).toBe(1);
+    expect(r.wrote).toBe(true);
+    expect(r.verified).toBe(true);
+    expect(r.track_index).toBe(3);
+    expect(r.clip_slot_index).toBe(4);
+    expect(r.added).toBe(1);
+    expect(r.notes[0]?.pitch).toBe(72);
+  });
+
+  it("reports verified:false when the write-back read-back fails", async () => {
+    // add_notes succeeds but get_notes throws → verification is unavailable.
     const call = vi.fn(async (method: string, params: unknown) => {
-      calls.push(method);
-      const p = params as { notes: unknown[]; track_index: number; clip_slot_index: number };
-      return {
-        changed: true,
-        added: p.notes.length,
-        track_index: p.track_index,
-        clip_slot_index: p.clip_slot_index,
-      };
+      if (method === "clip.add_notes") {
+        const p = params as { notes: unknown[]; track_index: number; clip_slot_index: number };
+        return {
+          changed: true,
+          added: p.notes.length,
+          track_index: p.track_index,
+          clip_slot_index: p.clip_slot_index,
+        };
+      }
+      throw new Error("read-back unavailable");
     });
     const ctx = createToolContext(bridge(call as BridgeClient["call"]));
     const r = await transformNotesTool.handler(
@@ -196,12 +246,8 @@ describe("transform_notes", () => {
       ctx,
     );
     if ("status" in r || r.wrote !== true) throw new Error("expected write result");
-    expect(calls).toEqual(["clip.add_notes"]);
-    expect(r.wrote).toBe(true);
-    expect(r.track_index).toBe(3);
-    expect(r.clip_slot_index).toBe(4);
-    expect(r.added).toBe(1);
-    expect(r.notes[0]?.pitch).toBe(72);
+    expect(r.verified).toBe(false);
+    expect(r.diff).not.toBeNull();
   });
 
   it("rejects providing both or neither source", () => {
@@ -216,11 +262,92 @@ describe("transform_notes", () => {
     expect(both.success).toBe(false);
   });
 
-  it("is annotated read-only (return-only is its default)", () => {
-    expect(transformNotesTool.annotations).toEqual({
-      readOnlyHint: true,
-      destructiveHint: false,
-      idempotentHint: true,
+  it("rejects a write-back target equal to the clip source", () => {
+    const r = transformNotesTool.input.safeParse({
+      op: "transpose",
+      source_track_index: 1,
+      source_clip_slot_index: 2,
+      target_track_index: 1,
+      target_clip_slot_index: 2,
     });
+    expect(r.success).toBe(false);
+    // A different target is accepted.
+    const ok = transformNotesTool.input.safeParse({
+      op: "transpose",
+      source_track_index: 1,
+      source_clip_slot_index: 2,
+      target_track_index: 1,
+      target_clip_slot_index: 3,
+    });
+    expect(ok.success).toBe(true);
+  });
+
+  it("is annotated as a possible write (not read-only / not idempotent)", () => {
+    expect(transformNotesTool.annotations).toEqual({
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+    });
+  });
+});
+
+describe("generator input budgets (validation rejections)", () => {
+  it("gen_euclid rejects steps over the cap and pulses > steps", () => {
+    expect(
+      genEuclidTool.input.safeParse({
+        track_index: 0,
+        clip_slot_index: 0,
+        steps: 128,
+        pulses: 3,
+      }).success,
+    ).toBe(false);
+    expect(
+      genEuclidTool.input.safeParse({
+        track_index: 0,
+        clip_slot_index: 0,
+        steps: 4,
+        pulses: 5,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("gen_progression rejects an over-budget progression without calling the bridge", async () => {
+    const huge = Array(300).fill("I").join("-"); // 300 chords × 4 = 1200 > 1024
+    const parsed = genProgressionTool.input.safeParse({
+      track_index: 0,
+      clip_slot_index: 0,
+      key: "C major",
+      progression: huge,
+    });
+    expect(parsed.success).toBe(false);
+
+    // The handler is never reached for an invalid input, so the bridge is untouched.
+    const call = clipBridge();
+    createToolContext(bridge(call as BridgeClient["call"]));
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it("gen_voiceled_melody rejects notes_per_chord over the cap", () => {
+    expect(
+      genVoiceledMelodyTool.input.safeParse({
+        track_index: 0,
+        clip_slot_index: 0,
+        key: "C major",
+        progression: "pop",
+        notes_per_chord: 128,
+      }).success,
+    ).toBe(false);
+  });
+
+  it("gen_walking_bass rejects beats_per_chord over the cap", () => {
+    expect(
+      genWalkingBassTool.input.safeParse({
+        track_index: 0,
+        clip_slot_index: 0,
+        key: "C major",
+        progression: "I-V-vi-IV",
+        beats_per_chord: 128,
+      }).success,
+    ).toBe(false);
   });
 });

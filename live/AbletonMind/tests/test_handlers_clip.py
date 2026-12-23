@@ -2,6 +2,7 @@ import unittest
 
 from ..errors import (
     INVALID_STATE,
+    LIVE_API_CALL_FAILED,
     OBJECT_NOT_FOUND,
     OUT_OF_RANGE,
     TYPE_MISMATCH,
@@ -183,6 +184,99 @@ class TestClipGetNotes(unittest.TestCase):
                 ClipGetNotesInput(track_index=0, clip_slot_index=0)
             )
         self.assertEqual(cm.exception.code, OBJECT_NOT_FOUND)
+
+
+class _GetterClip:
+    """Clip that serves notes ONLY through `get_notes_extended`, honoring the
+    query window `[from_time, from_time + time_span)` exactly like real Live.
+
+    Deliberately exposes no `.notes` list, so `_extract_notes_strict` exercises
+    the getter branch (not the fake-only list shortcut). Set `raises=True` to
+    simulate a LiveAPI read failure.
+    """
+
+    def __init__(
+        self,
+        seeded,
+        loop_start=0.0,
+        loop_end=4.0,
+        end_marker=None,
+        length=4.0,
+        raises=False,
+    ):
+        self._seeded = list(seeded)
+        self._raises = raises
+        self.name = ""
+        self.color_index = 0
+        self.loop_start = float(loop_start)
+        self.loop_end = float(loop_end)
+        self.start_marker = 0.0
+        self.end_marker = float(loop_end if end_marker is None else end_marker)
+        self.muted = False
+        self.length = float(length)
+        self.is_midi_clip = True
+        self.is_playing = False
+
+    def get_notes_extended(self, from_pitch, pitch_span, from_time, time_span):
+        if self._raises:
+            raise RuntimeError("Live API note read failed")
+        lo = from_time
+        hi = from_time + time_span
+        out = []
+        for n in self._seeded:
+            start = n.get("start_time", n.get("start", 0.0))
+            pitch = n.get("pitch", 0)
+            if lo <= start < hi and from_pitch <= pitch < from_pitch + pitch_span:
+                out.append(dict(n))
+        return out
+
+
+def _song_with_getter_clip(clip) -> FakeSong:
+    song = FakeSong()
+    song.tracks = [FakeTrack(name="Drums", is_midi=True, num_slots=8)]
+    song.tracks[0].clip_slots[0].clip = clip
+    return song
+
+
+class TestClipGetNotesStrict(unittest.TestCase):
+    """Covers CodeRabbit PR #21 Major findings on `clip.get_notes`:
+    (1) notes past the loop window must still be returned; (2) a failed read
+    must surface a structured error, not an empty-notes success."""
+
+    def test_returns_note_past_loop_window(self):
+        # loop_start=4, loop_end=8, length=4. Old code queried time_span=length
+        # (window [0,4)) and dropped this note at absolute start 5.0.
+        note = {
+            "pitch": 72, "start_time": 5.0, "duration": 0.5,
+            "velocity": 100, "mute": False,
+        }
+        clip = _GetterClip([note], loop_start=4.0, loop_end=8.0, end_marker=8.0, length=4.0)
+        ctrl = FakeCtrl(song=_song_with_getter_clip(clip))
+        r = ClipGetNotesHandler(ctrl).execute(
+            ClipGetNotesInput(track_index=0, clip_slot_index=0)
+        )
+        self.assertEqual([n["start"] for n in r["notes"]], [5.0])
+        self.assertEqual(r["notes"][0]["pitch"], 72)
+        self.assertIn("rev", r)
+
+    def test_failed_read_raises_structured_error(self):
+        clip = _GetterClip([], raises=True)
+        ctrl = FakeCtrl(song=_song_with_getter_clip(clip))
+        with self.assertRaises(RpcError) as cm:
+            ClipGetNotesHandler(ctrl).execute(
+                ClipGetNotesInput(track_index=0, clip_slot_index=0)
+            )
+        self.assertEqual(cm.exception.code, LIVE_API_CALL_FAILED)
+        self.assertEqual(cm.exception.data["getter"], "get_notes_extended")
+
+    def test_empty_getter_clip_still_succeeds(self):
+        clip = _GetterClip([])  # no notes, no failure → real empty result
+        ctrl = FakeCtrl(song=_song_with_getter_clip(clip))
+        r = ClipGetNotesHandler(ctrl).execute(
+            ClipGetNotesInput(track_index=0, clip_slot_index=0)
+        )
+        self.assertEqual(r["notes"], [])
+        self.assertIn("rev", r)
 
 
 if __name__ == "__main__":

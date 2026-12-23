@@ -13,11 +13,12 @@
 
 import { z } from "zod";
 
-import { UNVERIFIABLE, verifyField } from "../feedback/verify.js";
+import { verifyNotesWritten } from "../feedback/readback.js";
 import {
   type GenNote,
   chordProgression,
   euclid,
+  resolveProgressionTokens,
   transformNotes,
   voiceLedMelody,
   walkingBass,
@@ -26,6 +27,7 @@ import { genNoteSchema } from "../generators/types.js";
 import type { ToolContext } from "../server/context.js";
 import { defineTool } from "../server/define-tool.js";
 import {
+  type RunningJob,
   asRunningJob,
   callGuarded,
   concurrencyOutputShape,
@@ -33,6 +35,32 @@ import {
   pickConcurrency,
   runningJobSchema,
 } from "../server/guarded.js";
+
+// ----- generation budget -----------------------------------------------------
+// Hard upper bounds enforced at validation so an oversized request is rejected
+// before any synchronous allocation/build (and before the bridge frame limit or
+// edit gate would even be reached). Caps are generous for real musical use.
+
+/** Max steps in a Euclidean cycle. */
+const MAX_EUCLID_STEPS = 64;
+/** Max beats a single chord may occupy. */
+const MAX_BEATS_PER_CHORD = 64;
+/** Max melody notes generated per chord. */
+const MAX_NOTES_PER_CHORD = 64;
+/** Max total note events a single progression-driven generator may emit. */
+const MAX_GENERATED_EVENTS = 1024;
+
+/**
+ * Counts the chords a progression resolves to, or `null` when the pattern is
+ * invalid (the handler then surfaces the real parse error, not a budget error).
+ */
+function chordCountOrNull(progression: string): number | null {
+  try {
+    return resolveProgressionTokens(progression).length;
+  } catch {
+    return null;
+  }
+}
 
 // ----- shared shapes ---------------------------------------------------------
 
@@ -110,7 +138,13 @@ async function writeGeneratedNotes(
   const running = asRunningJob(raw);
   if (running) return running;
   const parsed = addNotesBridgeResult.parse(raw);
-  const v = verifyField(notes.length, parsed.added, { field: "added" });
+  // Verify by reading the clip back and confirming the notes are present
+  // (PLAN.md §2): `added` alone is the bridge's own claim, not observed state.
+  const v = await verifyNotesWritten(
+    ctx.bridge,
+    { track_index: parsed.track_index, clip_slot_index: parsed.clip_slot_index },
+    notes,
+  );
   return {
     ok: true as const,
     verified: v.ok,
@@ -123,31 +157,47 @@ async function writeGeneratedNotes(
 
 // ----- gen_euclid ------------------------------------------------------------
 
-const genEuclidInput = z.object({
-  ...clipTargetShape,
-  steps: z.number().int().positive().describe("Total steps in the cycle (e.g. 16)."),
-  pulses: z.number().int().min(1).describe("Number of onsets, 1..steps."),
-  rotation: z.number().int().default(0).describe("Rotate the pattern left by N steps."),
-  step_beats: z
-    .number()
-    .positive()
-    .default(0.25)
-    .describe("Length of one step in beats (0.25 = 16th)."),
-  pitch: z
-    .number()
-    .int()
-    .min(0)
-    .max(127)
-    .default(36)
-    .describe("MIDI pitch for each onset (36 = C1 kick)."),
-  duration: z
-    .number()
-    .positive()
-    .optional()
-    .describe("Note length in beats; defaults to step_beats."),
-  velocity: z.number().int().min(0).max(127).default(100),
-  ...guardArgsShape,
-});
+const genEuclidInput = z
+  .object({
+    ...clipTargetShape,
+    steps: z
+      .number()
+      .int()
+      .positive()
+      .max(MAX_EUCLID_STEPS)
+      .describe(`Total steps in the cycle (e.g. 16), 1..${MAX_EUCLID_STEPS}.`),
+    pulses: z.number().int().min(1).max(MAX_EUCLID_STEPS).describe("Number of onsets, 1..steps."),
+    rotation: z.number().int().default(0).describe("Rotate the pattern left by N steps."),
+    step_beats: z
+      .number()
+      .positive()
+      .max(MAX_BEATS_PER_CHORD)
+      .default(0.25)
+      .describe("Length of one step in beats (0.25 = 16th)."),
+    pitch: z
+      .number()
+      .int()
+      .min(0)
+      .max(127)
+      .default(36)
+      .describe("MIDI pitch for each onset (36 = C1 kick)."),
+    duration: z
+      .number()
+      .positive()
+      .max(MAX_BEATS_PER_CHORD)
+      .optional()
+      .describe("Note length in beats; defaults to step_beats."),
+    velocity: z.number().int().min(0).max(127).default(100),
+    ...guardArgsShape,
+  })
+  .superRefine((val, ctx) => {
+    if (val.pulses > val.steps) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `pulses (${val.pulses}) must be <= steps (${val.steps}).`,
+      });
+    }
+  });
 
 export const genEuclidTool = defineTool({
   name: "gen_euclid",
@@ -182,15 +232,32 @@ const progressionField = z
     "Genre name from the starter table (e.g. 'pop', 'jazz', 'edm') OR a roman-numeral pattern like 'I-V-vi-IV'.",
   );
 
-const genProgressionInput = z.object({
-  ...clipTargetShape,
-  key: keyField,
-  progression: progressionField,
-  beats_per_chord: z.number().positive().default(4),
-  octave: z.number().int().min(-2).max(8).default(3).describe("Octave for chord roots (C3 = 60)."),
-  velocity: z.number().int().min(0).max(127).default(100),
-  ...guardArgsShape,
-});
+const genProgressionInput = z
+  .object({
+    ...clipTargetShape,
+    key: keyField,
+    progression: progressionField,
+    beats_per_chord: z.number().positive().max(MAX_BEATS_PER_CHORD).default(4),
+    octave: z
+      .number()
+      .int()
+      .min(-2)
+      .max(8)
+      .default(3)
+      .describe("Octave for chord roots (C3 = 60)."),
+    velocity: z.number().int().min(0).max(127).default(100),
+    ...guardArgsShape,
+  })
+  .superRefine((val, ctx) => {
+    const chords = chordCountOrNull(val.progression);
+    // Each chord is a triad or seventh → at most 4 notes.
+    if (chords !== null && chords * 4 > MAX_GENERATED_EVENTS) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `progression too large: ~${chords * 4} notes exceeds the ${MAX_GENERATED_EVENTS}-event budget.`,
+      });
+    }
+  });
 
 export const genProgressionTool = defineTool({
   name: "gen_progression",
@@ -218,17 +285,27 @@ export const genProgressionTool = defineTool({
 
 // ----- gen_voiceled_melody ---------------------------------------------------
 
-const genVoiceledMelodyInput = z.object({
-  ...clipTargetShape,
-  key: keyField,
-  progression: progressionField,
-  beats_per_chord: z.number().positive().default(4),
-  notes_per_chord: z.number().int().min(1).default(2),
-  register: z.number().int().default(12).describe("Semitone offset above the chord tones."),
-  octave: z.number().int().min(-2).max(8).default(3),
-  seed: z.number().int().default(1).describe("Deterministic seed for tie-breaking."),
-  ...guardArgsShape,
-});
+const genVoiceledMelodyInput = z
+  .object({
+    ...clipTargetShape,
+    key: keyField,
+    progression: progressionField,
+    beats_per_chord: z.number().positive().max(MAX_BEATS_PER_CHORD).default(4),
+    notes_per_chord: z.number().int().min(1).max(MAX_NOTES_PER_CHORD).default(2),
+    register: z.number().int().default(12).describe("Semitone offset above the chord tones."),
+    octave: z.number().int().min(-2).max(8).default(3),
+    seed: z.number().int().default(1).describe("Deterministic seed for tie-breaking."),
+    ...guardArgsShape,
+  })
+  .superRefine((val, ctx) => {
+    const chords = chordCountOrNull(val.progression);
+    if (chords !== null && chords * val.notes_per_chord > MAX_GENERATED_EVENTS) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `melody too large: ${chords * val.notes_per_chord} notes exceeds the ${MAX_GENERATED_EVENTS}-event budget.`,
+      });
+    }
+  });
 
 export const genVoiceledMelodyTool = defineTool({
   name: "gen_voiceled_melody",
@@ -251,15 +328,27 @@ export const genVoiceledMelodyTool = defineTool({
 
 // ----- gen_walking_bass ------------------------------------------------------
 
-const genWalkingBassInput = z.object({
-  ...clipTargetShape,
-  key: keyField,
-  progression: progressionField,
-  beats_per_chord: z.number().positive().default(4),
-  octave: z.number().int().min(-2).max(8).default(1).describe("Bass register octave (C3 = 60)."),
-  seed: z.number().int().default(2),
-  ...guardArgsShape,
-});
+const genWalkingBassInput = z
+  .object({
+    ...clipTargetShape,
+    key: keyField,
+    progression: progressionField,
+    beats_per_chord: z.number().positive().max(MAX_BEATS_PER_CHORD).default(4),
+    octave: z.number().int().min(-2).max(8).default(1).describe("Bass register octave (C3 = 60)."),
+    seed: z.number().int().default(2),
+    ...guardArgsShape,
+  })
+  .superRefine((val, ctx) => {
+    const chords = chordCountOrNull(val.progression);
+    // One bass note per whole beat the chord occupies (ceil of the span).
+    const notesPerChord = Math.max(1, Math.ceil(val.beats_per_chord));
+    if (chords !== null && chords * notesPerChord > MAX_GENERATED_EVENTS) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `bass line too large: ${chords * notesPerChord} notes exceeds the ${MAX_GENERATED_EVENTS}-event budget.`,
+      });
+    }
+  });
 
 export const genWalkingBassTool = defineTool({
   name: "gen_walking_bass",
@@ -295,6 +384,23 @@ const transformOpEnum = z.enum([
   "to_scale",
   "humanize",
 ]);
+
+/** True when a clip-sourced transform would write its result back onto its own source clip. */
+function targetsSourceClip(v: {
+  source_track_index?: number;
+  source_clip_slot_index?: number;
+  target_track_index?: number;
+  target_clip_slot_index?: number;
+}): boolean {
+  const hasClip = v.source_track_index !== undefined && v.source_clip_slot_index !== undefined;
+  const fullTarget = v.target_track_index !== undefined && v.target_clip_slot_index !== undefined;
+  return (
+    hasClip &&
+    fullTarget &&
+    v.target_track_index === v.source_track_index &&
+    v.target_clip_slot_index === v.source_clip_slot_index
+  );
+}
 
 const transformNotesInput = z
   .object({
@@ -341,6 +447,16 @@ const transformNotesInput = z
         message: "to write back, provide both `target_track_index` and `target_clip_slot_index`.",
       });
     }
+    // The write-back APPENDS; a target equal to the clip source would mutate the
+    // source and break the "source unchanged" promise. Reject it outright (an
+    // expectedRev match does NOT make this safe — append is not in-place edit).
+    if (targetsSourceClip(val)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message:
+          "target clip must differ from the source clip: writing back to the source would append onto it. Choose a different target_track_index/target_clip_slot_index.",
+      });
+    }
   });
 
 const transformReadResult = z.object({
@@ -370,13 +486,63 @@ const transformWriteResult = z.object({
 
 const transformNotesOutput = z.union([transformReadResult, transformWriteResult, runningJobSchema]);
 
+/**
+ * Writes the transformed notes to a caller-named target clip (guarded append)
+ * and shapes the write result, verifying by read-back. Kept separate from the
+ * handler so the return-only path stays simple.
+ */
+async function writeTransformBack(
+  ctx: ToolContext,
+  guard: GuardInput,
+  op: z.infer<typeof transformOpEnum>,
+  target: { track_index: number; clip_slot_index: number },
+  transformed: GenNote[],
+  sourceRev: string | undefined,
+): Promise<z.infer<typeof transformWriteResult> | RunningJob> {
+  const raw = await callGuarded(
+    ctx.bridge,
+    "clip.add_notes",
+    {
+      track_index: target.track_index,
+      clip_slot_index: target.clip_slot_index,
+      notes: toBridgeNotes(transformed),
+    },
+    guard,
+  );
+  const running = asRunningJob(raw);
+  if (running) return running;
+  const parsed = addNotesBridgeResult.parse(raw);
+  // Verify by reading the target clip back (PLAN.md §2), not from `added`.
+  const v = await verifyNotesWritten(
+    ctx.bridge,
+    { track_index: parsed.track_index, clip_slot_index: parsed.clip_slot_index },
+    transformed,
+  );
+  return {
+    ok: true as const,
+    verified: v.ok,
+    op,
+    wrote: true as const,
+    added: parsed.added,
+    track_index: parsed.track_index,
+    clip_slot_index: parsed.clip_slot_index,
+    count: transformed.length,
+    notes: transformed,
+    diff: v.diff,
+    ...(sourceRev !== undefined ? { source_rev: sourceRev } : {}),
+    ...pickConcurrency(raw),
+  };
+}
+
 export const transformNotesTool = defineTool({
   name: "transform_notes",
   description:
     "Apply a musical transform (transpose, invert, retrograde, augment, diminish, to_scale, humanize) to inline notes or to the notes read from a source clip (clip.get_notes), and RETURN the result. Read-only by default; if target_track_index/target_clip_slot_index are given it also writes the result there via clip.add_notes (never mutates the source in place). Deterministic.",
   input: transformNotesInput,
   output: transformNotesOutput,
-  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+  // Conservative: this tool CAN write (append) to a target clip, so it is not
+  // read-only nor idempotent for all inputs. The return-only path is still safe.
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
   handler: async (input, ctx) => {
     // 1) Resolve source notes.
     let sourceNotes: GenNote[];
@@ -407,34 +573,14 @@ export const transformNotesTool = defineTool({
 
     // 3) Optional write-back to a caller-named target.
     if (input.target_track_index !== undefined && input.target_clip_slot_index !== undefined) {
-      const raw = await callGuarded(
-        ctx.bridge,
-        "clip.add_notes",
-        {
-          track_index: input.target_track_index,
-          clip_slot_index: input.target_clip_slot_index,
-          notes: toBridgeNotes(transformed),
-        },
+      return writeTransformBack(
+        ctx,
         input,
+        input.op,
+        { track_index: input.target_track_index, clip_slot_index: input.target_clip_slot_index },
+        transformed,
+        sourceRev,
       );
-      const running = asRunningJob(raw);
-      if (running) return running;
-      const parsed = addNotesBridgeResult.parse(raw);
-      const v = verifyField(transformed.length, parsed.added, { field: "added" });
-      return {
-        ok: true as const,
-        verified: v.ok,
-        op: input.op,
-        wrote: true as const,
-        added: parsed.added,
-        track_index: parsed.track_index,
-        clip_slot_index: parsed.clip_slot_index,
-        count: transformed.length,
-        notes: transformed,
-        diff: v.diff ?? UNVERIFIABLE.diff,
-        ...(sourceRev !== undefined ? { source_rev: sourceRev } : {}),
-        ...pickConcurrency(raw),
-      };
     }
 
     // Return-only path.

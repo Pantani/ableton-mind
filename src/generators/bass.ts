@@ -27,7 +27,10 @@ export function walkingBass(
   const beatsPerChord = opts.beatsPerChord ?? 4;
   const octave = opts.octave ?? 1;
   const rng = createRng(opts.seed ?? 2);
-  const notesPerChord = Math.max(1, Math.round(beatsPerChord));
+  // One note per whole beat the chord occupies; `ceil` so a partial final beat
+  // still gets a (shortened) note. For integer spans this equals the span, so
+  // the classic one-note-per-beat schedule is unchanged.
+  const notesPerChord = Math.max(1, Math.ceil(beatsPerChord));
   const octBase = octaveBaseMidi(octave);
   const pcOf = (pitch: number): number => ((pitch % 12) + 12) % 12;
   const bassOf = (pitch: number): number => octBase + pcOf(pitch);
@@ -55,7 +58,10 @@ export function walkingBass(
         if (pitch < root) pitch += 12;
       }
       const velocity = clampVelocity(92 + rng.range(-4, 8));
-      notes.push({ pitch: clampPitch(pitch), start, duration: 1, velocity });
+      // Cap the final (possibly partial) beat so a note never runs past its
+      // chord into the next one (e.g. a 0.5-beat chord yields a 0.5-beat note).
+      const duration = Math.min(1, beatsPerChord - b);
+      notes.push({ pitch: clampPitch(pitch), start, duration, velocity });
     }
   });
 

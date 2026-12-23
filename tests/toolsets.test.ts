@@ -2,7 +2,7 @@
  * Cycle C — opt-in toolset gating via ABLETON_MIND_TOOLSETS.
  */
 
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   ALL_TOOLSETS,
@@ -30,6 +30,20 @@ describe("toolset registry", () => {
 });
 
 describe("resolveEnabledTools", () => {
+  // `resolveEnabledTools(undefined)` falls back to `process.env.ABLETON_MIND_TOOLSETS`
+  // via its default parameter. Stub that var ABSENT so the "unset" test does not
+  // depend on the developer's shell exporting a selection.
+  const ENV_KEY = "ABLETON_MIND_TOOLSETS";
+  let savedEnv: string | undefined;
+  beforeEach(() => {
+    savedEnv = process.env[ENV_KEY];
+    delete process.env[ENV_KEY];
+  });
+  afterEach(() => {
+    if (savedEnv === undefined) delete process.env[ENV_KEY];
+    else process.env[ENV_KEY] = savedEnv;
+  });
+
   it("loads ALL tools when unset", () => {
     const r = resolveEnabledTools(undefined);
     expect(r.mode).toBe("all");

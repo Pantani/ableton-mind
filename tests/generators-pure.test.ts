@@ -8,8 +8,10 @@ import {
   type GenNote,
   chordProgression,
   euclid,
+  midiFromName,
   parseKey,
   parseRoman,
+  pitchClassFromName,
   resolveProgressionTokens,
   transformNotes,
   voiceLedMelody,
@@ -63,10 +65,17 @@ describe("chordProgression", () => {
     expect(chords[0]?.pitches).toEqual([69, 72, 76]); // A C E
   });
 
-  it("stacks sevenths on a '7' token", () => {
+  it("stacks sevenths on an explicit seventh suffix (I7/V7)", () => {
     const [chord] = chordProgression("C major", "I7");
     expect(chord?.seventh).toBe(true);
     expect(chord?.pitches).toHaveLength(4);
+  });
+
+  it("treats a bare numeric degree ('7' == vii) as a triad, not a seventh", () => {
+    expect(parseRoman("7")).toEqual({ degree: 7, seventh: false, label: "7" });
+    const [chord] = chordProgression("C major", "7");
+    expect(chord?.seventh).toBe(false);
+    expect(chord?.pitches).toHaveLength(3); // B D F triad
   });
 
   it("parses keys and roman numerals", () => {
@@ -74,6 +83,20 @@ describe("chordProgression", () => {
     expect(parseKey("Am").rootPc).toBe(9);
     expect(parseRoman("vi7")).toEqual({ degree: 6, seventh: true, label: "vi7" });
     expect(resolveProgressionTokens("I V vi IV")).toEqual(["I", "V", "vi", "IV"]);
+  });
+});
+
+describe("note-name → pitch (accidental octave carry)", () => {
+  it("carries an accidental across the octave boundary in absolute MIDI pitch", () => {
+    expect(midiFromName("C", 3)).toBe(60);
+    expect(midiFromName("B#", 3)).toBe(72); // B3=71, sharp carries up an octave
+    expect(midiFromName("Cb", 3)).toBe(59); // C3=60, flat carries down an octave
+    expect(midiFromName("F#", 4)).toBe(78);
+  });
+
+  it("still wraps to a pitch class for pitch-class-only callers", () => {
+    expect(pitchClassFromName("B#")).toBe(0);
+    expect(pitchClassFromName("Cb")).toBe(11);
   });
 });
 
@@ -108,6 +131,21 @@ describe("walkingBass", () => {
     // First note of the first chord is its bass root (C in octave 1 = MIDI 36).
     expect(a[0]?.start).toBe(0);
     expect(a[0]?.pitch).toBe(36);
+  });
+
+  it("does not overlap chords when beatsPerChord is fractional", () => {
+    // 0.5-beat chords: one note each, each capped to 0.5 beats so note N ends
+    // exactly where note N+1 (the next chord) begins — no overlap.
+    const notes = walkingBass(chords, { beatsPerChord: 0.5, seed: 2 });
+    expect(notes).toHaveLength(chords.length); // one note per (half-beat) chord
+    for (let i = 0; i < notes.length; i++) {
+      const n = notes[i];
+      if (!n) continue;
+      expect(n.start).toBeCloseTo(i * 0.5, 9);
+      expect(n.duration).toBeCloseTo(0.5, 9);
+      const next = notes[i + 1];
+      if (next) expect(n.start + n.duration).toBeLessThanOrEqual(next.start + 1e-9);
+    }
   });
 });
 
@@ -149,6 +187,15 @@ describe("transformNotes", () => {
     const off: GenNote[] = [{ pitch: 61, start: 0, duration: 1 }];
     const out = transformNotes(off, "to_scale", { root: "C", scale: "major" });
     expect(out[0]?.pitch).toBe(60);
+  });
+
+  it("snaps to the nearest IN-RANGE scale tone (never off-scale after clamping)", () => {
+    // Pitch 127 in C# pentatonic major: the raw nearest tone (128) is out of
+    // range; clamping that to 127 would be off-scale. The nearest in-range
+    // scale tone is 125.
+    const top: GenNote[] = [{ pitch: 127, start: 0, duration: 1 }];
+    const out = transformNotes(top, "to_scale", { root: "C#", scale: "pentatonic major" });
+    expect(out[0]?.pitch).toBe(125);
   });
 
   it("humanizes deterministically for a seed", () => {

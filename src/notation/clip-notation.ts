@@ -66,10 +66,20 @@ function resolve(opts: NotationOptions): ResolvedOptions {
   };
 }
 
-/** Formats a number with up to 6 decimals, trimming trailing zeros. */
+/**
+ * Formats a number as a plain decimal the parser accepts, round-tripping
+ * exactly. Uses the shortest representation (`Number.prototype.toString`), which
+ * preserves full precision (so `1/3` → `0.3333333333333333`, not a truncated
+ * `0.333333`). Exponential forms (very small magnitudes) are expanded to a plain
+ * decimal, and a non-zero value is never collapsed to `0` (which the parser
+ * rejects as a non-positive duration).
+ */
 function fmt(n: number): string {
   if (Number.isInteger(n)) return String(n);
-  return Number.parseFloat(n.toFixed(6)).toString();
+  const short = n.toString();
+  if (!/[eE]/.test(short)) return short;
+  const expanded = n.toFixed(20).replace(/0+$/, "").replace(/\.$/, "");
+  return expanded === "0" || expanded === "" ? short : expanded;
 }
 
 function gcd(a: number, b: number): number {

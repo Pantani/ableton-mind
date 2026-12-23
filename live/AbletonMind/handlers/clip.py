@@ -22,7 +22,7 @@ from ..errors import (
     RpcError,
 )
 from ..revision import (
-    _extract_notes,
+    _extract_notes_strict,
     _note_field,
     clip_rev,
     require_rev,
@@ -317,6 +317,12 @@ class ClipGetNotesHandler(Handler):
     Pairs with `clip.add_notes` for transform + compact-notation round-trips
     (Cycle C). ``rev`` uses `revision.clip_rev` — the same fingerprint guarded
     mutations check — so a caller can read, transform, then write back safely.
+
+    Notes are read via `revision._extract_notes_strict`, NOT the rev fingerprint
+    path: it (a) queries the clip's full absolute extent so notes past
+    ``loop_start`` are not dropped, and (b) RAISES ``LIVE_API_CALL_FAILED`` on a
+    getter failure instead of reporting an empty-notes success on a broken read.
+    A genuinely empty clip returns ``{"notes": [], "rev": ...}`` successfully.
     """
 
     INPUT = ClipGetNotesInput
@@ -329,7 +335,7 @@ class ClipGetNotesHandler(Handler):
         _, slot = _resolve_slot(song, params.track_index, params.clip_slot_index)
         clip = _require_clip(slot, params.track_index, params.clip_slot_index)
 
-        notes = [_serialize_note(n) for n in _extract_notes(clip)]
+        notes = [_serialize_note(n) for n in _extract_notes_strict(clip)]
         notes.sort(key=lambda n: (n["start"], n["pitch"]))
 
         return {

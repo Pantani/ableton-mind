@@ -46,6 +46,21 @@ describe("clip notation parse/render", () => {
     expect(twice).toEqual(once);
   });
 
+  it("round-trips small/fractional durations without precision loss or a rejected 'b0'", () => {
+    // A triplet-eighth is 1/3 beat — not expressible as a power-of-two fraction,
+    // so it renders as a `b<beats>` literal and must survive the round-trip.
+    const third: GenNote[] = [{ pitch: 60, start: 0, duration: 1 / 3, velocity: 100 }];
+    const thirdText = renderNotation(third);
+    expect(thirdText).not.toContain("b0 "); // never a bare/zero duration
+    expect(parseNotation(thirdText)).toEqual(third);
+
+    // A tiny positive duration must not collapse to a rejected `b0`.
+    const tiny: GenNote[] = [{ pitch: 64, start: 0, duration: 1e-7, velocity: 100 }];
+    const tinyText = renderNotation(tiny);
+    expect(() => parseNotation(tinyText)).not.toThrow();
+    expect(parseNotation(tinyText)).toEqual(tiny);
+  });
+
   it("ignores comments and blank events", () => {
     const notes = parseNotation("// header\n1|1 C3; // trailing\n\n");
     expect(notes).toHaveLength(1);
@@ -57,20 +72,38 @@ describe("clip notation parse/render", () => {
   });
 });
 
-describe("clipWriteNotationTool", () => {
-  it("parses notation and writes via clip.add_notes", async () => {
-    const call = vi.fn(async (method: string, params: unknown) => {
-      expect(method).toBe("clip.add_notes");
-      const p = params as { track_index: number; clip_slot_index: number; notes: unknown[] };
-      expect(p.track_index).toBe(1);
-      expect(p.clip_slot_index).toBe(2);
+/**
+ * Stateful bridge: stores appended notes and serves them back on
+ * `clip.get_notes` so the tool's read-after-write verification passes.
+ */
+function clipBridge() {
+  const store = new Map<string, Array<Record<string, unknown>>>();
+  return vi.fn(async (method: string, params: unknown) => {
+    const p = params as {
+      track_index: number;
+      clip_slot_index: number;
+      notes?: Array<Record<string, unknown>>;
+    };
+    const key = `${p.track_index}:${p.clip_slot_index}`;
+    if (method === "clip.add_notes") {
+      store.set(key, [...(store.get(key) ?? []), ...(p.notes ?? [])]);
       return {
         changed: true,
-        added: p.notes.length,
+        added: (p.notes ?? []).length,
         track_index: p.track_index,
         clip_slot_index: p.clip_slot_index,
       };
-    });
+    }
+    if (method === "clip.get_notes") {
+      return { notes: store.get(key) ?? [], rev: "r1" };
+    }
+    throw new Error(`unexpected bridge method: ${method}`);
+  });
+}
+
+describe("clipWriteNotationTool", () => {
+  it("parses notation and writes via clip.add_notes (verifying via read-back)", async () => {
+    const call = clipBridge();
     const ctx = createToolContext(bridge(call as BridgeClient["call"]));
     const r = await clipWriteNotationTool.handler(
       {
@@ -89,6 +122,36 @@ describe("clipWriteNotationTool", () => {
     expect(r.added).toBe(2);
     expect(r.verified).toBe(true);
     expect(r.notes).toHaveLength(2);
+  });
+
+  it("rejects empty notation at validation without calling the bridge", () => {
+    const call = vi.fn();
+    expect(
+      clipWriteNotationTool.input.safeParse({ track_index: 0, clip_slot_index: 0, notation: "" })
+        .success,
+    ).toBe(false);
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it("surfaces a bridge error from clip.add_notes", async () => {
+    const call = vi.fn(async (method: string) => {
+      if (method === "clip.add_notes") throw new Error("bridge offline");
+      return { notes: [] };
+    });
+    const ctx = createToolContext(bridge(call as BridgeClient["call"]));
+    await expect(
+      clipWriteNotationTool.handler(
+        {
+          track_index: 0,
+          clip_slot_index: 0,
+          notation: "1|1 C3 1/4 v100",
+          beats_per_bar: 4,
+          beats_per_whole_note: 4,
+          default_velocity: 100,
+        },
+        ctx,
+      ),
+    ).rejects.toThrow(/bridge offline/);
   });
 
   it("annotations mark it as a write", () => {
@@ -128,6 +191,19 @@ describe("clipReadNotationTool", () => {
     expect(r.notation).toContain("C3");
     // Round-trips back to the same notes.
     expect(parseNotation(r.notation)).toEqual(r.notes);
+  });
+
+  it("surfaces a bridge error from clip.get_notes", async () => {
+    const call = vi.fn(async () => {
+      throw new Error("clip not found");
+    });
+    const ctx = createToolContext(bridge(call as BridgeClient["call"]));
+    await expect(
+      clipReadNotationTool.handler(
+        { track_index: 9, clip_slot_index: 9, beats_per_bar: 4, beats_per_whole_note: 4 },
+        ctx,
+      ),
+    ).rejects.toThrow(/clip not found/);
   });
 
   it("annotations mark it as read-only", () => {

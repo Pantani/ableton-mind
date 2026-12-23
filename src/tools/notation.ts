@@ -9,7 +9,7 @@
 
 import { z } from "zod";
 
-import { verifyField } from "../feedback/verify.js";
+import { verifyNotesWritten } from "../feedback/readback.js";
 import { genNoteSchema } from "../generators/types.js";
 import { parseNotation, renderNotation } from "../notation/clip-notation.js";
 import { defineTool } from "../server/define-tool.js";
@@ -111,7 +111,13 @@ export const clipWriteNotationTool = defineTool({
         clip_slot_index: z.number().int().nonnegative(),
       })
       .parse(raw);
-    const v = verifyField(notes.length, parsed.added, { field: "added" });
+    // Verify by reading the clip back (PLAN.md §2), not from the bridge's
+    // self-reported `added` count.
+    const v = await verifyNotesWritten(
+      ctx.bridge,
+      { track_index: parsed.track_index, clip_slot_index: parsed.clip_slot_index },
+      notes,
+    );
     return {
       ok: true as const,
       verified: v.ok,

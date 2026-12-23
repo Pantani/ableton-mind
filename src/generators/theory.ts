@@ -34,24 +34,51 @@ export function octaveBaseMidi(octave: number): number {
   return (octave + 2) * 12;
 }
 
-/** Parses a pitch-class name like `C`, `C#`, `Db`, `Fs` into 0..11. */
-export function pitchClassFromName(name: string): number {
+/**
+ * Splits a note name into its natural letter pitch-class and the signed
+ * semitone offset of its accidentals. The accidental offset is NOT folded into
+ * the letter here, so callers can decide whether to wrap to a pitch class
+ * (0..11) or carry it into an absolute MIDI pitch (so `B#`/`Cb` cross the
+ * octave boundary correctly).
+ */
+function parseNoteName(name: string): { letterPc: number; accidental: number } {
   const m = /^([A-Ga-g])([#sb]*)$/.exec(name.trim());
   if (!m) throw new Error(`invalid note name: ${name}`);
   const letter = (m[1] ?? "").toUpperCase();
   const accidentals = m[2] ?? "";
-  let pc = LETTER_PC[letter];
-  if (pc === undefined) throw new Error(`invalid note letter: ${name}`);
+  const letterPc = LETTER_PC[letter];
+  if (letterPc === undefined) throw new Error(`invalid note letter: ${name}`);
+  let accidental = 0;
   for (const ch of accidentals) {
-    if (ch === "#" || ch === "s") pc += 1;
-    else if (ch === "b") pc -= 1;
+    if (ch === "#" || ch === "s") accidental += 1;
+    else if (ch === "b") accidental -= 1;
   }
+  return { letterPc, accidental };
+}
+
+/**
+ * Parses a pitch-class name like `C`, `C#`, `Db`, `Fs` into 0..11.
+ *
+ * The accidental is applied then wrapped, so `B#` → 0 and `Cb` → 11. This is
+ * correct for pitch-class-only callers; use `midiFromName` when the octave must
+ * carry (e.g. `B#3` = 72, `Cb3` = 59).
+ */
+export function pitchClassFromName(name: string): number {
+  const { letterPc, accidental } = parseNoteName(name);
+  const pc = letterPc + accidental;
   return ((pc % 12) + 12) % 12;
 }
 
-/** Converts a pitch name + octave (e.g. `C`, 3) to a MIDI pitch. */
+/**
+ * Converts a pitch name + octave (e.g. `C`, 3) to a MIDI pitch.
+ *
+ * The accidental is applied to the ABSOLUTE pitch, not a wrapped pitch class,
+ * so an accidental that crosses the octave boundary carries correctly:
+ * `B#3` → 72 (not 60) and `Cb3` → 59 (not 71).
+ */
 export function midiFromName(name: string, octave: number): number {
-  return octaveBaseMidi(octave) + pitchClassFromName(name);
+  const { letterPc, accidental } = parseNoteName(name);
+  return octaveBaseMidi(octave) + letterPc + accidental;
 }
 
 /** Formats a MIDI pitch as `{name, octave}` using sharps (C3 = 60). */
@@ -154,14 +181,16 @@ const ROMAN_DEGREES: Array<[string, number]> = [
 /** Parses one roman-numeral token (case-insensitive) into a degree + 7th flag. */
 export function parseRoman(token: string): { degree: number; seventh: boolean; label: string } {
   const raw = token.trim();
-  const seventh = /7/.test(raw);
   const lower = raw.toLowerCase().replace(/[^iv1-7]/g, "");
-  // Numeric degree shorthand (1..7).
+  // Numeric degree shorthand (1..7). Here the digit IS the scale degree
+  // (`"7"` == vii), so it never means "add a seventh" — only roman-numeral
+  // tokens with an explicit `7` suffix (e.g. `I7`, `V7`) stack a seventh.
   const numeric = /^[1-7]$/.exec(lower);
   if (numeric) {
     const degree = Number(lower);
-    return { degree, seventh, label: raw };
+    return { degree, seventh: false, label: raw };
   }
+  const seventh = /7/.test(raw);
   for (const [roman, degree] of ROMAN_DEGREES) {
     if (lower.startsWith(roman)) return { degree, seventh, label: raw };
   }
@@ -256,19 +285,38 @@ export function chordProgression(
   });
 }
 
-/** Snaps a MIDI pitch to the nearest tone of the given scale (root + intervals). */
+/**
+ * Snaps a MIDI pitch to the nearest tone of the given scale (root + intervals).
+ *
+ * Candidate scale tones are constrained to the valid MIDI range 0..127 BEFORE
+ * choosing the nearest, so the result is always the nearest IN-RANGE scale tone
+ * and never needs a post-hoc clamp that could land off-scale (e.g. pitch 127 in
+ * C# pentatonic major snaps to 125, not a clamped 127).
+ */
 export function snapToScale(pitch: number, rootPc: number, intervals: number[]): number {
   const scalePcs = intervals.map((i) => (((rootPc + i) % 12) + 12) % 12);
-  let best = pitch;
+  let best: number | null = null;
   let bestDist = Number.POSITIVE_INFINITY;
   for (const pc of scalePcs) {
-    // Closest placement of this pitch-class to `pitch`.
-    const candidate = pc + 12 * Math.round((pitch - pc) / 12);
+    const candidate = nearestInRangePlacement(pc, pitch);
+    if (candidate === null) continue; // no in-range placement (unreachable for 12-TET)
     const dist = Math.abs(candidate - pitch);
-    if (dist < bestDist || (dist === bestDist && candidate < best)) {
+    const lowerTie = dist === bestDist && (best === null || candidate < best);
+    if (dist < bestDist || lowerTie) {
       best = candidate;
       bestDist = dist;
     }
   }
-  return best;
+  return best ?? pitch;
+}
+
+/**
+ * Nearest placement of pitch-class `pc` to `pitch`, pulled into the valid MIDI
+ * range 0..127. Returns `null` only if no octave of `pc` fits in range.
+ */
+function nearestInRangePlacement(pc: number, pitch: number): number | null {
+  let candidate = pc + 12 * Math.round((pitch - pc) / 12);
+  while (candidate > 127) candidate -= 12;
+  while (candidate < 0) candidate += 12;
+  return candidate >= 0 && candidate <= 127 ? candidate : null;
 }

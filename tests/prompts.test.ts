@@ -15,10 +15,12 @@ import {
   genreTrackPrompt,
   loadPrompt,
   mixChainPrompt,
+  selectPrompts,
   soundDesignPrompt,
   vocalChainPrompt,
 } from "../src/prompts/index.js";
 import { createToolContext } from "../src/server/context.js";
+import { resolveEnabledTools } from "../src/tools/index.js";
 import { listPromptsTool } from "../src/tools/prompts.js";
 
 describe("prompts registry", () => {
@@ -153,6 +155,31 @@ describe("vocalChainPrompt", () => {
     const text = r.messages[0].content.text;
     expect(text).toContain("mixing/vocal-chain");
     expect(text).toContain("track_index: 2");
+  });
+});
+
+describe("selectPrompts (toolset gating)", () => {
+  it("offers all prompts when every tool is enabled (unset → all)", () => {
+    const tools = resolveEnabledTools("").tools.map((t) => t.name);
+    expect(selectPrompts(allPrompts, tools)).toHaveLength(allPrompts.length);
+  });
+
+  it("suppresses recipe-dependent prompts when the 'create' toolset is excluded", () => {
+    // `core` has device/clip/session tools but NOT the recipe tools (create).
+    const tools = resolveEnabledTools("core").tools.map((t) => t.name);
+    const offered = selectPrompts(allPrompts, tools).map((p) => p.name);
+    // mix-chain / genre-track / arrangement / vocal all need apply_recipe → gone.
+    expect(offered).not.toContain("build_mix_chain");
+    expect(offered).not.toContain("create_genre_track");
+    expect(offered).not.toContain("process_vocal_take");
+    // sound_design only uses core tools → still offered.
+    expect(offered).toContain("sound_design_session");
+  });
+
+  it("keeps a prompt only when ALL its required tools are present", () => {
+    // Just the recipe tools, missing device_get_parameters that mix-chain needs.
+    const offered = selectPrompts(allPrompts, ["list_recipes", "apply_recipe"]).map((p) => p.name);
+    expect(offered).not.toContain("build_mix_chain");
   });
 });
 
