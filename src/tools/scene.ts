@@ -47,6 +47,6 @@ export const sceneFireTool = defineTool({
     const parsed = bridgeResultSchema.parse(raw);
     // scene.fire's effect (clips start playing) is async — can't be verified
     // synchronously. Marked as UNVERIFIABLE.
-    return { ok: true as const, verified: UNVERIFIABLE.ok, ...parsed, diff: UNVERIFIABLE.diff };
+    return { ok: true as const, verified: false, ...parsed, diff: UNVERIFIABLE.diff };
   },
 });

@@ -62,7 +62,7 @@
     "deps:graph": "depcruise --config .dependency-cruiser.cjs --output-type dot src | dot -T svg > docs/dependency-graph.svg",
     "complexity": "eslint --config eslint.config.js \"src/**/*.{ts,tsx}\" \"tests/**/*.{ts,tsx}\" \"scripts/**/*.{js,mjs,cjs,ts}\"",
     "complexity:all": "eslint --config eslint.config.js --rule \"{\\\"complexity\\\":[\\\"warn\\\",1]}\" \"src/**/*.{ts,tsx}\" \"tests/**/*.{ts,tsx}\" \"scripts/**/*.{js,mjs,cjs,ts}\"",
-    "complexity:py": "ruff check --select C901 --statistics live/AbletonMind",
+    "complexity:py": "uvx ruff check --select C901 --statistics live/AbletonMind",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "validate:recipes": "vitest run tests/phase5-6-recipes.test.ts",
@@ -82,8 +82,8 @@
     "prepublishOnly": "npm run typecheck && npm run lint && npm run test && npm run test:bridge && npm run docs:build && npm run build && npm run build:dxt:check && npm audit --omit=dev"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.0.4",
-    "zod": "^3.23.8"
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",

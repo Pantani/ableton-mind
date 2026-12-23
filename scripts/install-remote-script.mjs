@@ -17,12 +17,12 @@
  * already installed, it refuses to overwrite unless `--force` is passed.
  */
 
-import { execSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const REPO_ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SRC = path.join(REPO_ROOT, "live", "AbletonMind");
 
 const args = new Set(process.argv.slice(2));
@@ -88,8 +88,9 @@ function main() {
     fs.symlinkSync(SRC, target, "dir");
     console.log(`\n✓ symlink created.`);
   } else {
-    // Recursive copy via cp -R (simpler than a JS walker here).
-    execSync(`cp -R "${SRC}" "${target}"`, { stdio: "inherit" });
+    // Cross-platform recursive copy (Node >=16.7); avoids shelling out to
+    // `cp`, which does not exist on Windows.
+    fs.cpSync(SRC, target, { recursive: true });
     console.log(`\n✓ copy created.`);
   }
 

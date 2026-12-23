@@ -64,6 +64,11 @@ def _is_loopback_host(host: str) -> bool:
         return False
 
 
+def _reject_nonfinite(literal: str):
+    """`json.loads(parse_constant=...)` hook: reject NaN/Infinity/-Infinity."""
+    raise ValueError("non-finite JSON number not allowed: {0}".format(literal))
+
+
 class BridgeServer:
     def __init__(
         self,
@@ -268,10 +273,12 @@ class BridgeServer:
         return delivered
 
     def _process_line(self, line: bytes) -> Optional[dict]:
-        # Parse JSON
+        # Parse JSON. Reject the non-standard NaN/Infinity/-Infinity literals
+        # (default json.loads accepts them) so non-finite numbers never reach a
+        # handler — they corrupt automation/parameter writes. See M4.
         try:
-            request = json.loads(line.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            request = json.loads(line.decode("utf-8"), parse_constant=_reject_nonfinite)
+        except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
             return _error_envelope(None, PARSE_ERROR, "parse error", {"reason": str(exc)})
 
         if not isinstance(request, dict):

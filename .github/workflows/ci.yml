@@ -101,6 +101,25 @@ jobs:
           flags: py-${{ matrix.os }}-${{ matrix.python }}
           fail_ci_if_error: false
 
+  python-lint:
+    name: Python lint + complexity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@8d9ed9ac5c53483de85588cdf95a591a75ab9f55
+        with:
+          python-version: "3.11"
+
+      - name: Install ruff
+        run: python -m pip install --upgrade ruff
+
+      - name: Ruff lint
+        run: ruff check live/AbletonMind
+
+      - name: Ruff complexity (C901)
+        run: ruff check --select C901 --statistics live/AbletonMind
+
   docker:
     name: Docker build
     runs-on: ubuntu-latest
