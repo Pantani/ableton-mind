@@ -21,6 +21,7 @@ from ..errors import (
     TYPE_MISMATCH,
     RpcError,
 )
+from ..revision import clip_rev, require_rev, undo_excluded_for
 from ..schemas import (
     ClipAddNotesInput,
     ClipEnvelopeSetPointsInput,
@@ -240,6 +241,9 @@ class ClipAddNotesHandler(Handler):
                 {"track_index": params.track_index, "clip_slot_index": params.clip_slot_index},
             )
 
+        # Cycle B: fail-closed optimistic-concurrency guard (clip scope).
+        require_rev(getattr(self, "_expected_rev", None), clip_rev(clip))
+
         parsed = _parse_and_validate_notes(params.notes)
 
         with undo_step("clip.add_notes", song):
@@ -274,6 +278,8 @@ class ClipAddNotesHandler(Handler):
             "added": len(parsed),
             "track_index": params.track_index,
             "clip_slot_index": params.clip_slot_index,
+            "rev": clip_rev(clip),
+            "undo_excluded": [],
         }
 
 
@@ -351,13 +357,27 @@ class ClipSetNameHandler(Handler):
             raise RpcError(LIVE_NOT_RUNNING, "Live song is not available")
         _, slot = _resolve_slot(song, params.track_index, params.clip_slot_index)
         clip = _require_clip(slot, params.track_index, params.clip_slot_index)
+        # Cycle B: fail-closed optimistic-concurrency guard (clip scope).
+        require_rev(getattr(self, "_expected_rev", None), clip_rev(clip))
         before = str(getattr(clip, "name", ""))
         if before == params.name:
-            return {"changed": False, "before": before, "after": before}
+            return {
+                "changed": False,
+                "before": before,
+                "after": before,
+                "rev": clip_rev(clip),
+                "undo_excluded": [],
+            }
         with undo_step("clip.set_name", song):
             clip.name = params.name
         after = str(getattr(clip, "name", ""))
-        return {"changed": True, "before": before, "after": after}
+        return {
+            "changed": True,
+            "before": before,
+            "after": after,
+            "rev": clip_rev(clip),
+            "undo_excluded": undo_excluded_for(["name"]),
+        }
 
 
 # ---------------------------------------------------------------------------
@@ -528,6 +548,8 @@ class ClipSetLoopHandler(Handler):
             raise RpcError(LIVE_NOT_RUNNING, "Live song is not available")
         _, slot = _resolve_slot(song, params.track_index, params.clip_slot_index)
         clip = _require_clip(slot, params.track_index, params.clip_slot_index)
+        # Cycle B: fail-closed optimistic-concurrency guard (clip scope).
+        require_rev(getattr(self, "_expected_rev", None), clip_rev(clip))
 
         before_start = float(getattr(clip, "loop_start", 0.0))
         before_end = float(getattr(clip, "loop_end", before_start + 1.0))
@@ -553,6 +575,8 @@ class ClipSetLoopHandler(Handler):
                 "changed": False,
                 "before": {"loop_start": before_start, "loop_end": before_end, "looping": before_loop},
                 "after": {"loop_start": before_start, "loop_end": before_end, "looping": before_loop},
+                "rev": clip_rev(clip),
+                "undo_excluded": [],
             }
 
         with undo_step("clip.set_loop", song):
@@ -571,4 +595,6 @@ class ClipSetLoopHandler(Handler):
                 "loop_end": float(getattr(clip, "loop_end", new_end)),
                 "looping": bool(getattr(clip, "looping", new_loop)),
             },
+            "rev": clip_rev(clip),
+            "undo_excluded": [],
         }

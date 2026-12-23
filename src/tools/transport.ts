@@ -10,6 +10,14 @@ import { z } from "zod";
 
 import { UNVERIFIABLE, verifyField } from "../feedback/verify.js";
 import { defineTool } from "../server/define-tool.js";
+import {
+  asRunningJob,
+  callGuarded,
+  concurrencyOutputShape,
+  guardArgsShape,
+  pickConcurrency,
+  runningJobSchema,
+} from "../server/guarded.js";
 
 // ----- play ------------------------------------------------------------------
 
@@ -114,9 +122,10 @@ export const stopTool = defineTool({
 
 const setTempoInputSchema = z.object({
   bpm: z.number().min(20).max(999).describe("Tempo in BPM. Live's valid range: 20–999."),
+  ...guardArgsShape,
 });
 
-const setTempoOutputSchema = z.object({
+const setTempoResultSchema = z.object({
   ok: z.literal(true),
   verified: z.boolean(),
   changed: z.boolean(),
@@ -130,7 +139,10 @@ const setTempoOutputSchema = z.object({
       tolerance: z.number().optional(),
     })
     .nullable(),
+  ...concurrencyOutputShape,
 });
+
+const setTempoOutputSchema = z.union([setTempoResultSchema, runningJobSchema]);
 
 const setTempoBridgeResult = z.object({
   changed: z.boolean(),
@@ -146,7 +158,9 @@ export const setTempoTool = defineTool({
   output: setTempoOutputSchema,
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   handler: async (input, ctx) => {
-    const raw = await ctx.bridge.call("transport.set_tempo", { bpm: input.bpm });
+    const raw = await callGuarded(ctx.bridge, "transport.set_tempo", { bpm: input.bpm }, input);
+    const running = asRunningJob(raw);
+    if (running) return running;
     const parsed = setTempoBridgeResult.parse(raw);
     const v = verifyField(input.bpm, parsed.after, { tolerance: 1e-3, field: "tempo" });
     return {
@@ -154,6 +168,7 @@ export const setTempoTool = defineTool({
       verified: v.ok,
       ...parsed,
       diff: v.diff,
+      ...pickConcurrency(raw),
     };
   },
 });

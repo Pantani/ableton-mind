@@ -34,6 +34,28 @@ class PingInput:
 
 
 # ---------------------------------------------------------------------------
+# job.status / job.cancel (Cycle B — cooperative jobs)
+# ---------------------------------------------------------------------------
+@dataclass
+class JobStatusInput:
+    job_id: str = ""
+
+
+@dataclass
+class JobCancelInput:
+    job_id: str = ""
+
+
+# ---------------------------------------------------------------------------
+# system._demo_job (Cycle B — headless/tests-only infra proof)
+# ---------------------------------------------------------------------------
+@dataclass
+class DemoJobInput:
+    steps: int = 3
+    cancellable: bool = True
+
+
+# ---------------------------------------------------------------------------
 # transport.play
 # ---------------------------------------------------------------------------
 @dataclass

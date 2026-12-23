@@ -33,6 +33,10 @@ AUTH_FAILED = -32021
 PERMISSION_DENIED = -32022
 DELETE_CONFIRMATION_REQUIRED = -32023
 
+# Cycle B — concurrency & integrity (optimistic rev + idempotency)
+STATE_CONFLICT = -32010
+OPERATION_ID_REUSED = -32011
+
 
 class RpcError(Exception):
     """Structured error converted into a JSON-RPC envelope by the bridge."""

@@ -42,6 +42,18 @@ export const TS_CLIENT_VERSION = PACKAGE_VERSION;
 /** Expected protocol version (Cycle A bumped 0.1 → 0.2). */
 export const EXPECTED_PROTOCOL_VERSION = "0.2";
 
+/**
+ * Capabilities Cycle B expects the bridge to advertise (additive within 0.2).
+ * Used for a log-only sanity check — never throws (contract §7: "optionally
+ * assert the new capabilities are present (log only)").
+ */
+export const EXPECTED_CAPABILITIES = [
+  "expected_rev",
+  "idempotency",
+  "jobs",
+  "undo_excluded",
+] as const;
+
 export class ProtocolMismatchError extends Error {
   public readonly expected: string;
   public readonly received: string;
@@ -110,6 +122,14 @@ export async function performHandshake(
       expected: EXPECTED_PROTOCOL_VERSION,
       received: result.protocol_version,
     });
+  }
+
+  // Cycle B: log-only check that the concurrency/integrity capabilities are
+  // advertised. Missing ones just mean the guard/idempotency/job features are
+  // unavailable; omitting expectedRev/operationId still works against any bridge.
+  const missing = EXPECTED_CAPABILITIES.filter((c) => !result.capabilities.includes(c));
+  if (missing.length > 0) {
+    logger.warn("bridge missing Cycle B capabilities", { missing });
   }
 
   return result;

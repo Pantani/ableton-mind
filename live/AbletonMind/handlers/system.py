@@ -16,10 +16,18 @@ from ._base import Handler, register
 PROTOCOL_VERSION = "0.2"
 BRIDGE_NAME = "ableton-mind/python"
 
-# Bridge-owned capability flags advertised in `system.hello` (Cycle A). Later
-# cycles append (e.g. "expected_rev", "idempotency", "jobs", "undo_excluded").
-# Never remove a value once published.
-CAPABILITIES = ["auth", "permissions", "delete_confirmation"]
+# Bridge-owned capability flags advertised in `system.hello`. Cycle A shipped
+# the first three; Cycle B appends the concurrency/integrity set. Append-only:
+# never remove a value once published (Cycle A's three stay the leading prefix).
+CAPABILITIES = [
+    "auth",
+    "permissions",
+    "delete_confirmation",
+    "expected_rev",
+    "idempotency",
+    "jobs",
+    "undo_excluded",
+]
 
 
 def _read_pkg_version() -> str:

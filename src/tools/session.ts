@@ -28,6 +28,8 @@ const outputSchema = z.object({
   song_length: z.number(),
   root_note: z.number().int().min(0).max(127),
   scale_name: z.string(),
+  // Cycle B §1: optimistic-concurrency token for the `song` scope.
+  rev: z.string().optional(),
 });
 
 const bridgeResultSchema = outputSchema.omit({ ok: true, verified: true });
