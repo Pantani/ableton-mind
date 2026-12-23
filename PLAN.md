@@ -35,7 +35,7 @@ The serious projects in the space today, and where each still falls short of "de
 7. **Live-12 modulation** (M4L modulators), **full rack CRUD + macro variations**, **per-note MPE** — only-roadmapped or absent everywhere else.
 8. **Safety-first + privacy-first** — read-only by default, permission capabilities, authenticated bridge, no telemetry. See §2, §9.
 9. **tdmcp pattern** — TS/Node MCP server + Python bridge in Live, DXT/MCPB for Claude Desktop, npm/Smithery/Docker, CI, English root docs plus `docs/pt` localization.
-10. **The coherent bundle** — each rival ships 1–2 of {verify, knowledge, recipes, listeners, preview, offline, safety}; **none has all of them in one product.** Totality + polish is the pitch now.
+10. **The coherent bundle** — most rivals ship only 1–2 of {verify, knowledge, recipes, listeners, preview, offline, safety}; the most complete (wstierhout) has about five, yet still lacks Live-12 modulation, MPE, Push/Move, full rack CRUD, reactive listeners and a deep safety model. **No rival has the whole set in one product.** Totality + polish is the pitch now.
 
 ---
 
@@ -44,7 +44,7 @@ The serious projects in the space today, and where each still falls short of "de
 | Principle | What it means in practice |
 |---|---|
 | **Total LOM coverage** | No "ah, you can't do that". If Max for Live can, ableton-mind can. |
-| **Idempotency keys** | Mutating tools accept an optional `operation_id`. An exact retry returns `{ replayed: true }` without mutating again; reuse with different args is rejected. This is what makes a timed-out write safe to retry (the "unknown outcome" problem ahujasid only documents). |
+| **Idempotency** | The base guarantee is unchanged (and matches AGENTS.md / CLAUDE.md): the same call twice produces one effect, because `expected_rev` + read-before-write make the second call a no-op or a conflict rather than a duplicate. On top of that, mutating tools accept an **optional `operation_id`**: an exact retry returns `{ replayed: true }` without re-applying, and reuse with different args is rejected. The key is not required for idempotency; it only makes a timed-out write safe to retry blind (the "unknown outcome" problem ahujasid merely documents). |
 | **Optimistic concurrency (`expected_rev`)** | This is how read-before-write is *enforced*, not merely advised. A read returns a `rev` token (hash of the relevant state). A mutating call passes the `rev` it planned against; if the state changed since, the call fails closed (`STATE_CONFLICT`, `applied:false`) and the recovery is **re-read and re-plan, never blind replay**. Protects against stale state and multiple agents. (Borrowed from xiaolaa2.) |
 | **Transactions** | Composite operations (create track + load device + play clip) wrap in `Song.begin_undo_step()` / `end_undo_step()` so they collapse to one Cmd+Z step. Reads, rejected conflicts and replays open no undo step. |
 | **Honest reversibility** | Destructive tools snapshot before acting and support selective rollback (revert just the before/after diff of one op, preserving unrelated user edits). **But Live's Python API genuinely cannot undo some properties** — `track.name`, `solo`, `arm`, `fold_state`, `is_showing_chains`. Tools return an explicit `undo_excluded: [...]` list for those rather than falsely promising full rollback. A blanket `undo_last_operation` that "rolls everything back" is not achievable and must not be claimed. |
@@ -92,7 +92,7 @@ JSON-RPC 2.0 over a local TCP socket. Short, idempotent messages:
   "track": { "index": 3, "name": "Bass", "color_index": 14, "is_midi": true },
   "rev": "b7c8d9...",                  // new rev to carry into the next write
   "confirmed": true,                   // read back and matched intent
-  "undo_excluded": [],                 // props Live's API can't undo (e.g. "name")
+  "undo_excluded": ["name"],           // this write set "name", which Live's API can't undo
   "operation_receipt": "op-00412" } }
 
 // response (stale state — fail closed, do NOT replay)
@@ -116,13 +116,13 @@ Why JSON-RPC instead of native OSC (validated by Simon-Kansara's OSC wrapper, wh
 - **Bidirectional**: listeners become JSON-RPC notification events.
 - **Carries concurrency/idempotency metadata** (`expected_rev`, `operation_id`, receipts) that OSC addresses cannot.
 
-OSC remains available as an **alternative transport** for users already running AbletonOSC (`ABLETON_MIND_TRANSPORT=osc`), with the caveat that `expected_rev`/receipts degrade to best-effort over OSC.
+OSC remains available as an **alternative transport** for users already running AbletonOSC (`ABLETON_MIND_TRANSPORT=osc`). Because AbletonOSC is fire-and-forget UDP and cannot round-trip a `rev` check atomically, the OSC transport does **not** silently fall back to best-effort: a mutation that carries `expected_rev` is **refused** (fail closed, consistent with §2) unless the caller passes `expected_rev: null` to explicitly opt out of the guarantee for that call. Receipts/idempotency keys are likewise unavailable over OSC and such calls are refused rather than weakened.
 
 ### 3.2.1 Connect handshake & authentication
 
 - **Capability handshake.** The first call is `hello`, which returns the bridge's Remote Script version plus the capability set it guarantees (`expected_rev`, `idempotency`, `selective_undo`, `delta_read`, `jobs`, …). The server refuses operations whose capability the bridge doesn't advertise, rather than degrading silently.
 - **Authenticated socket.** The bridge does **not** expose a bare unauthenticated `TCP:9876` (any local process could then drive Live). On first run it writes a shared secret to `~/.ableton-mind/bridge.json`; the server reads it and every frame is signed. Loopback-only bind. (Borrowed from zdhoward.)
-- **Long-running ops are jobs.** Calls that can block Live's main thread (record, render/bounce, freeze/flatten, large pack loads) return `{ status: "running", job_id }` immediately; the client polls `job.status` / `job.cancel`. This avoids MCP client timeouts (see §11).
+- **Long-running ops are jobs.** Calls that can block Live's main thread (record, render/bounce, freeze/flatten, large pack loads) return `{ status: "running", job_id }` immediately; the client polls `job.status` / `job.cancel`. This avoids MCP client timeouts (see §11). **The blocking work must not run inside the main-thread drain** — otherwise it would also block `job.status`/`job.cancel`, which the bridge dispatches on that same thread, and those calls would hit the 10 s handler timeout. Instead the job runs as cooperative slices re-scheduled via `schedule_message(...)`, yielding between slices so job-control calls are serviced promptly. Jobs that can be cancelled between slices (record, render/bounce) report `cancellable: true`; atomic ops that cannot (a single large pack load) report `cancellable: false`.
 
 ### 3.3 File layout
 
@@ -644,7 +644,7 @@ The central mechanism that sets ableton-mind apart from dumb OSC wrappers.
 
 ### 8.1 Tools — consolidate, don't proliferate
 
-> **Design correction (Dec 2026).** An earlier draft targeted ~180 fine-grained tools. wstierhout's lived lesson: their 2.0 **replaced 156 single-property 1.x tools with 73 consolidated ones**, because a huge tool list bloats the client context and measurably degrades the model's tool-selection accuracy. Two mitigations, both proven in the field:
+> **Design correction (Dec 2026).** An earlier draft targeted ~180 fine-grained tools. wstierhout's lived lesson: their 2.0 **replaced 156 single-property 1.x tools with 73 consolidated ones**, on the rationale that a large tool list bloats the client context and is widely observed to degrade tool-selection accuracy (a general LLM-tooling effect, not something measured on this repo — treat the ~60–80 target as a hypothesis to validate, not a proven number). Two mitigations, both seen in the field:
 >
 > 1. **Consolidate.** One `set_track_properties { index, props: {...} }` instead of ten `set_track_*` tools. One `set_device_params` (batch, by name) instead of per-parameter setters. The domain table below is a map of *capabilities*, not a 1:1 tool count.
 > 2. **Opt-in toolsets** via `ABLETON_MIND_TOOLSETS` (env or config), like zdhoward/wstierhout. A default set loads the common domains; advanced/niche domains load on demand so the active tool count stays manageable per client.

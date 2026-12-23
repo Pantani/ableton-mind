@@ -53,7 +53,7 @@ PLAN.md §7 "preview so the LLM can see" proposes JSON snapshot / audio bounce /
 **Apply:** make `render_preview` emit a spectrogram image, not just WAV/JSON. Add an analysis tool returning LUFS/true-peak/spectral-balance. This also gives the verify loop an *audio* verdict, not just a structural one.
 
 ### 2.3 Tool-count discipline: consolidate + toolsets — **from wstierhout + zdhoward** ⭐
-wstierhout **2.0 replaced 156 single-property 1.x tools with 73 consolidated ones** — a lived lesson. **PLAN.md plans ~180 tools (§8.1).** That many fine-grained tools bloats the client's tool list and *measurably degrades tool-selection accuracy*. Two mitigations, both proven:
+wstierhout **2.0 replaced 156 single-property 1.x tools with 73 consolidated ones** — a lived lesson. **PLAN.md plans ~180 tools (§8.1).** That many fine-grained tools bloats the client's tool list and is *widely observed to degrade tool-selection accuracy* (a general LLM-tooling effect — not measured on this repo; treat the ~60–80 target as a hypothesis). Two mitigations, both seen in the field:
 - **Consolidate** (one `set_track_properties{...}` instead of 10 `set_track_*`).
 - **Opt-in toolsets** via env (`ABLETON_TOOLSETS` / zdhoward's `ABLETON_MIND_TOOLSETS`): session, tracks, clips, devices, browser, arrangement, generators, audio, offline, recipes… enabled per client.
 
@@ -107,7 +107,7 @@ Genuinely unclaimed or only-roadmapped across all 8 projects:
 2. **Live-12 modulation (M4L modulators: LFO, Envelope Follower, Shaper, Random mapping)** — nobody.
 3. **Full rack CRUD + macro variations + chain zones + choke groups** — everyone is partial (mostly drum-pad load only).
 4. **Per-note MPE expression** — xiaolaa2 lists it as roadmap; nobody ships it.
-5. **The coherent bundle.** Each rival has 1–2 of {verify, knowledge, recipes, listeners, preview, offline, safety}. **None has all seven in one product.** Totality + polish is the real pitch now, not any single feature.
+5. **The coherent bundle.** Most rivals have only 1–2 of {verify, knowledge, recipes, listeners, preview, offline, safety}; wstierhout is the most complete with about five, yet still lacks modulation, MPE, Push/Move, full rack CRUD, reactive listeners and a deep safety model. **No rival has the whole set in one product.** Totality + polish is the real pitch now, not any single feature.
 6. **Localized docs (pt) + recipe gallery with rendered audio** — purely an execution/marketing edge, still open.
 7. **Privacy stance.** ahujasid captures prompts+MIDI+device settings for a training dataset (opt-in). `ableton-mind` can be the explicitly **no-telemetry** option.
 
