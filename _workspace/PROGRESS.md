@@ -1,6 +1,6 @@
 # PROGRESS — ableton-mind
 
-**Status:** Four competitor-analysis implementation cycles (A safety · B concurrency · C creative · D offline+preview) are built. Cycles A and B are merged to `main`; C and D are consolidated in PR #21 (base `main`), green, with two rounds of CodeRabbit review addressed. Surface grew to **49 MCP tools / 39 bridge methods / 574 tests**. The earlier `v0.1.1` release prep and Phase 8 state below remain as historical context; TD-030 (Push hardware) is still open.
+**Status:** The four competitor-analysis cycles (A safety · B concurrency · C creative · D offline+preview) are merged and **prepared for release as `0.1.2`** (not tagged or published as of this update). The tree has **49 MCP tools / 37 public bridge methods**. No run of cycles A–D against real Live is recorded. TD-030 (Push hardware) is still open.
 **Last update:** 2026-12-23
 
 ## Competitor-analysis implementation cycles (Dec 2026)
@@ -11,12 +11,16 @@ Driven by [competitive-analysis-2026-12.md](competitive-analysis-2026-12.md) and
 |---|---|---|---|
 | **A — Safety** | bridge auth gate, permission classes (read/transport/edit/files/delete), delete `_confirm_token`, audit log, `hello` capabilities + `read_only` | #19 | ✅ merged to `main` |
 | **B — Concurrency & integrity** | optimistic `expected_rev` (`STATE_CONFLICT`), idempotency keys w/ replay (`OPERATION_ID_REUSED`), `undo_excluded`, cooperative `jobs` (`job.status`/`job.cancel`) | #20 | ✅ merged to `main` |
-| **C — Creative** | generators (euclid, progression, voice-led melody, walking bass, transforms), compact `bar\|beat` clip notation, opt-in toolsets (`ABLETON_MIND_TOOLSETS`), `clip.get_notes` | #21 | 🔵 open (base `main`), green |
-| **D — Offline + preview** | offline `.als`/`.adv` inspection (no running Live), WAV LUFS (ITU-R BS.1770-4) + hand-rolled spectrogram PNG as MCP ImageContent | #22 → merged into #21 | 🔵 in #21 |
+| **C — Creative** | generators (euclid, progression, voice-led melody, walking bass, transforms), compact `bar\|beat` clip notation, opt-in toolsets (`ABLETON_MIND_TOOLSETS`), `clip.get_notes` | #21 | ✅ merged to `main` |
+| **D — Offline + preview** | offline `.als`/`.adv` inspection (no running Live), WAV LUFS (ITU-R BS.1770-4) + hand-rolled spectrogram PNG as MCP ImageContent | #22 → merged into #21 | ✅ merged to `main` |
+
+**Built but not yet used:** no handler declares the `delete` or `files` permission class, so delete confirmation has no caller; no shipped operation runs as a job; `expected_rev` / `operation_id` cover 7 methods (`GUARDED_METHODS` in `bridge.py`).
+
+**Compatibility:** bridge auth means a `0.1.1` server and a `0.1.2` Remote Script (or the reverse) cannot connect. Release both together.
 
 Design invariants preserved: guards are **optional per call, enforced fail-closed when supplied**, so existing behavior is unchanged; `clip.get_notes` uses a strict extractor kept separate from the `clip_rev` fingerprint so Cycle B revision values stay stable. Note-write tools verify by before/after read-back (`{ ok, verified, diff }`). One runtime dep added: `fast-xml-parser` (offline parsing only).
 
-CodeRabbit on #21: round 1 (11 findings — music-theory correctness, fractional spans, notation precision, annotations, generation caps, source≠target, read-back verify, prompt/toolset gating) and round 2 (notation exponential/`1/3` round-trip, delta-based read-back) — all addressed, every thread resolved.
+CodeRabbit on #21 ran through round 6. Round 1 (11 findings — music-theory correctness, fractional spans, notation precision, annotations, generation caps, source≠target, read-back verify, prompt/toolset gating), round 2 (notation exponential/`1/3` round-trip, delta-based read-back), rounds 3–5 (resource bounds, decode fidelity, prompt import cycle) and round 6 (non-blocking open for FIFO paths).
 
 ## Cycle 24 - Phase 8 long tail slice 1
 
@@ -41,9 +45,9 @@ Details:
 - ✅ npm package includes the compiled server, runtime knowledge/recipes, `live/AbletonMind/` Remote Script runtime, metadata manifests, and `ableton-mind-install-remote-script`.
 - ✅ `.mcpb` build includes the server, runtime assets, Remote Script files, installer script, and release metadata. The manifest validates with `@anthropic-ai/mcpb`.
 - ✅ Python bridge gate is normalized to `python3 -m unittest discover -s live/AbletonMind/tests -t live -v`.
-- ✅ Local LLM/copilot/chat is not present in this checkout and is not exposed as a stable `0.1.1` bin/export.
+- ℹ️ Correction (2026-12-23): the local copilot (`chat`/`ask`) and Phase 8 slice 1 **are** in the published `0.1.1` source; an earlier version of this line said otherwise.
 - ⚠️ **TD-030 still open:** Push 2/3 hardware smoke remains hardware-blocked.
-- ⛔ No tag, push, npm publish, GitHub Release, MCP Registry submission, Smithery/Glama publish, or Docker/ghcr push has been performed.
+- ✅ `v0.1.1` was published on 2026-06-11: GitHub Release, npm and MCP Registry. Glama and Smithery hosted releases are separate manual flows.
 
 Historical `v0.1.0` release-closure evidence:
 - [qa/release-0.1.0-report.md](qa/release-0.1.0-report.md)
@@ -94,34 +98,24 @@ Details in [qa/cycle-21-smoke-pass.md](qa/cycle-21-smoke-pass.md).
 | MCP resources | **3** |
 | Devices in knowledge | **55** (110% PLAN §5) |
 | Embedded recipes | **14** (7/7 categories) |
-| JSON-RPC methods in bridge | **39** + 7 listener events |
+| JSON-RPC methods in bridge | **37** public + 1 test-only (`system._demo_job`) + 7 listener events |
 | Toolsets | **opt-in** via `ABLETON_MIND_TOOLSETS` (unset ⇒ all) |
 | Verify loop | mutation/preview tools + generators/notation **verify by before/after read-back** |
-| Consolidated ADRs | **11** + 4 cycle contracts (`contracts/cycle-{a,b,c,d}-*.md`) |
+| Consolidated ADRs | **12** + 3 cycle contracts (`contracts/cycle-{a,b,c}-*.md`; Cycle D has none) |
 | Cycles | **24** + 4 competitor-analysis cycles (A–D) |
-| TS + Python tests | **574 cases** (363 TS + 211 bridge) + wire smoke + **real smoke PASS** |
+| TS + Python tests | **607 cases**: 396 TS (4 skipped) + 211 bridge (2 skipped), run 2026-12-23. Real-Live smoke: Cycle 21 only (June 2026) |
 | Runtime deps | `@modelcontextprotocol/sdk`, `zod`, `fast-xml-parser` (offline parsing) |
-| TDs open | **1** (TD-030 Push hardware) |
+| TDs open | **1** (TD-030 Push hardware) + minor items in [quality-audit/backlog-2.md](quality-audit/backlog-2.md) |
 
-## Phases — final
+## Phases
 
-| Phase | Status |
-|---|---|
-| 0 — Spike | ✅ **SMOKE PASS** (Cycle 21) |
-| 1 — ahujasid parity | ✅ 22/22 |
-| 2 — Listeners → MCP notifications | ✅ **confirmed live in Cycle 21** |
-| 3 — Knowledge base | ✅ 55 devices |
-| 4 — Automation envelopes | ✅ linear / hold |
-| 5 — Preview / verify | ✅ snapshot+diff |
-| 6 — Push | ✅ pad/button/mode LEDs (hardware test pending TD-030) |
-| 7 — Distribution | ✅ DXT/Docker/Smithery/CI/release ready |
-| 8 — Long tail | 🔵 Slice 1 delivered: read-only M4L/plug-in introspection + Link status; deeper M4L/VST3/remote DAW/mobile pending |
+Status per phase, measured against the scope in PLAN.md, is in [PLAN.md §12](../PLAN.md#12-phased-roadmap). Earlier versions of this file marked phases 1–7 complete against a narrower scope.
 
 ## Next step
 
-```bash
-# Final manual publish gate only after explicit confirmation:
-npm publish --access public --provenance
-```
+`0.1.2` is versioned and its changelog is closed. The number was the owner's choice; ADR-0009 would call for `0.2.0` because bridge auth is breaking, so the changelog flags it.
 
-TD-030 can remain documented as hardware-blocked unless the release policy requires Push validation before publishing.
+1. Run [docs/smoke-test.md](../docs/smoke-test.md) on real Live and record the result here.
+2. After explicit confirmation: merge, create the `v0.1.2` GitHub Release (its tag triggers `release.yml`: `.mcpb` + ghcr.io), then `npm publish`, then `mcp-publisher publish`.
+
+TD-030 stays hardware-blocked and does not gate the release unless release policy changes.

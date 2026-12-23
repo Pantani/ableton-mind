@@ -1,170 +1,149 @@
-# Arquitetura — ableton-mind
+# Arquitetura
 
-> Documento da Fase 0 (Spike). Detalhe técnico mínimo para sustentar o contrato JSON-RPC, o cliente TS e o Remote Script Python. Fases seguintes expandem esta página.
+Esta página descreve a divisão técnica entre o servidor MCP, o Remote Script do Live e a camada embutida de knowledge e recipes.
 
-## 1. Visão geral em 3 camadas
+## 1. Três camadas
 
 ```
-  ┌──────────────────────────────┐
-  │  LLM / IDE                   │
-  │  (Claude Desktop, Cursor,    │
-  │   Continue, ChatGPT etc.)    │
-  └─────────────┬────────────────┘
-                │  MCP stdio (JSON-RPC sobre stdin/stdout)
-                ▼
-  ┌──────────────────────────────┐
-  │  ableton-mind server         │   src/
-  │  TypeScript + Node 20+       │   - server/  (MCP plumbing)
-  │  @modelcontextprotocol/sdk   │   - tools/   (~180 planejadas)
-  │  Zod validation              │   - live-client/ (cliente TCP)
-  │  Knowledge + Recipes loader  │   - knowledge/ + recipes/
-  └─────────────┬────────────────┘
-                │  TCP NDJSON JSON-RPC 2.0
-                │  127.0.0.1:9876 (default)
-                ▼
-  ┌──────────────────────────────┐
-  │  AbletonMind Remote Script   │   live/AbletonMind/
-  │  Python 3.11 (Live 12)       │   - bridge.py (TCP server)
-  │  ou Python 3.7 (Live 11)     │   - handlers/{transport,track,…}
-  │  rodando DENTRO do Live      │   - listeners.py
-  │  Acesso direto à LiveAPI     │   - transactions.py
-  └─────────────┬────────────────┘
-                │  Live Object Model (LOM) — Python
-                ▼
-  ┌──────────────────────────────┐
-  │  Ableton Live 11 / 12        │
-  │  Song / Tracks / Clips / …   │
-  └──────────────────────────────┘
+LLM / IDE
+  -> MCP stdio (JSON-RPC sobre stdin/stdout)
+servidor ableton-mind
+  -> TCP NDJSON JSON-RPC 2.0 em 127.0.0.1:9876
+Remote Script AbletonMind
+  -> Live Object Model dentro do Ableton Live
 ```
 
-Detalhes:
-
-| Camada | Roda onde | Linguagem | Stack principal |
+| Camada | Onde roda | Linguagem | Stack principal |
 |---|---|---|---|
-| MCP Server | Processo separado (lançado pelo cliente LLM) | TypeScript | `@modelcontextprotocol/sdk`, `zod`, `tsup`, `vitest`, `biome` |
-| Bridge (Remote Script) | DENTRO do Live, como Control Surface | Python 3.7/3.11 | stdlib + LiveAPI (`Live.Application.get_application()`) |
-| Knowledge | JSON estático embarcado no pacote npm | — | (sem runtime) |
+| Servidor MCP | Processo separado, aberto pelo cliente MCP | TypeScript | `@modelcontextprotocol/sdk`, `zod`, `tsup`, `vitest`, `biome` |
+| Bridge / Remote Script | Dentro do Live, como Control Surface | Python 3.7/3.11 | stdlib + LiveAPI |
+| Knowledge + recipes | Dados estáticos no pacote | JSON | Loaders validados com Zod |
 
 ## 2. Por que esta divisão
 
-1. **TS no server** dá tipagem Zod + ecossistema MCP mais ativo + paridade com `tdmcp`.
-2. **Python no bridge** é obrigatório: Remote Script só roda em Python, e LiveAPI só vive dentro do processo do Live.
-3. **TCP entre eles** isola crashes: bug no server não derruba o Live. JSON-RPC 2.0 traz tipagem, batching e erros estruturados que OSC raw não dá.
+1. TypeScript dá ao servidor validação forte com Zod e o SDK MCP mais maduro.
+2. Python é obrigatório na bridge: Remote Scripts e LiveAPI só rodam dentro do Live.
+3. TCP isola falhas: um bug no servidor não deve derrubar o Live. JSON-RPC traz requests, respostas, notificações e erros estruturados.
 
-## 3. Protocolo bridge ↔ server
+## 3. Protocolo da bridge
 
-Definido em [`_workspace/contracts/jsonrpc.md`](../_workspace/contracts/jsonrpc.md). Resumo:
+O contrato base é o [`jsonrpc.md`](https://github.com/Pantani/ableton-mind/blob/main/_workspace/contracts/jsonrpc.md). O protocolo 0.2 acrescenta [segurança](https://github.com/Pantani/ableton-mind/blob/main/_workspace/contracts/cycle-a-safety.md) e [concorrência](https://github.com/Pantani/ableton-mind/blob/main/_workspace/contracts/cycle-b-concurrency.md).
 
-- **Transport:** TCP NDJSON. Cada mensagem é UMA linha JSON terminada em `\n`. UTF-8.
-- **Envelope:** JSON-RPC 2.0 — `{ jsonrpc, id, method, params }` request; `{ jsonrpc, id, result | error }` response; notification omite `id`.
-- **Método naming:** `{domain}.{verb}`. Phase 0 expõe `system.hello`, `system.ping`, `transport.{play,stop,set_tempo}`, `track.list`, `clip.create_midi`.
-- **Erros custom:** faixa `-32000..-32099`. `error.data` sempre carrega contexto acionável.
-- **Idempotência obrigatória:** toda mutação lê estado, compara, retorna `{ changed: bool, before?, after? }`.
-- **Transações:** mutações compostas envolvem `Song.begin_undo_step()` / `end_undo_step()` no lado Python para que o undo do Live seja unitário.
+- Transporte: TCP NDJSON. Cada mensagem é uma linha JSON em UTF-8 terminada em `\n`.
+- Envelope: request, response ou notification JSON-RPC 2.0.
+- Nomes de método: `{domínio}.{verbo}`, por exemplo `transport.play` e `track.list`.
+- Erros próprios: `-32000..-32099`, com contexto útil em `error.data`.
+- Mutações são idempotentes e devolvem o estado relido, como `{ changed, before, after }`.
+- Mutações compostas usam undo steps do Live, para que um Cmd+Z desfaça tudo.
 
-### 3.1 Handshake
+## 4. Handshake
 
-Primeira mensagem do server após `connect()`:
+O servidor envia `system.hello` logo depois de conectar:
 
-```jsonc
-→ { "jsonrpc": "2.0", "id": 1, "method": "system.hello",
-    "params": { "client": "ableton-mind/ts", "version": "0.0.1" } }
-← { "jsonrpc": "2.0", "id": 1, "result": {
-    "bridge": "ableton-mind/python", "version": "0.0.1",
-    "live_version": "12.0.10", "python_version": "3.11.6",
-    "protocol_version": "0.1" } }
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "system.hello",
+  "params": { "client": "ableton-mind/ts", "version": "0.1.2", "auth_token": "<secret>" }
+}
 ```
 
-Versões do protocolo são bumpadas SemVer-style nos contratos.
+A bridge responde com a própria versão, as versões do Live, do Python e do protocolo (`0.2`), suas `capabilities` e os valores efetivos de `read_only` e `permissions`.
 
-## 4. Fluxo de uma chamada `play` (sequência Phase 0)
+## 5. Segurança
 
-```
-LLM             MCP Server             TCP Client            Bridge (Python)         Live (LOM)
- │                  │                      │                      │                      │
- │ tools/call: play │                      │                      │                      │
- ├─────────────────▶│                      │                      │                      │
- │                  │ Zod validate input   │                      │                      │
- │                  │ ─┐                   │                      │                      │
- │                  │ ◀┘                   │                      │                      │
- │                  │ bridge.call(         │                      │                      │
- │                  │   "transport.play",  │                      │                      │
- │                  │   { from_beg: false })                      │                      │
- │                  ├─────────────────────▶│                      │                      │
- │                  │                      │ write NDJSON line    │                      │
- │                  │                      ├─────────────────────▶│                      │
- │                  │                      │                      │ dispatch handler     │
- │                  │                      │                      │ ─┐                   │
- │                  │                      │                      │ ◀┘                   │
- │                  │                      │                      │ Song.is_playing?     │
- │                  │                      │                      ├─────────────────────▶│
- │                  │                      │                      │  false               │
- │                  │                      │                      │◀─────────────────────┤
- │                  │                      │                      │ Song.start_playing() │
- │                  │                      │                      ├─────────────────────▶│
- │                  │                      │                      │  ok                  │
- │                  │                      │                      │◀─────────────────────┤
- │                  │                      │ JSON-RPC response    │                      │
- │                  │                      │◀─────────────────────┤                      │
- │                  │ result               │                      │                      │
- │                  │◀─────────────────────┤                      │                      │
- │                  │ format MCP envelope  │                      │                      │
- │                  │ { ok, verified,      │                      │                      │
- │                  │   changed, is_playing │                     │                      │
- │                  │   ... }              │                      │                      │
- │ result           │                      │                      │                      │
- │◀─────────────────┤                      │                      │                      │
+Na primeira vez que roda dentro do Live, a bridge cria `~/.ableton-mind/bridge.json`, legível só pelo seu usuário:
+
+```json
+{
+  "version": 1,
+  "secret": "<64 caracteres hex>",
+  "read_only": false,
+  "permissions": ["transport", "edit", "files", "delete"],
+  "audit": false
+}
 ```
 
-## 5. Layout de arquivos (estado Phase 0)
+- **Autenticação.** O servidor lê `secret` e o envia como `auth_token`. Token errado ou ausente recebe `AUTH_FAILED` e a conexão fecha. Qualquer outra chamada antes de `system.hello` recebe `AUTH_REQUIRED`.
+- **Permissões.** Cada método da bridge tem uma classe: `read`, `transport`, `edit`, `files` ou `delete`. Tire uma classe de `permissions` para bloqueá-la. `read_only: true` bloqueia tudo que não for `read`.
+- **Audit log.** Chamadas recusadas são sempre registradas. Com `audit` em `true`, as escritas permitidas também são. Argumentos nunca são registrados.
+- **Deleções** vão exigir confirmação do usuário. Nenhuma tool atual deleta nada.
 
-```
+Reinicie o Live depois de editar o arquivo. Use `ABLETON_MIND_BRIDGE_CONFIG` para mudar o caminho. `ABLETON_MIND_NO_AUTH=1` desliga a autenticação, mas precisa valer para o Live e para o servidor, e permite que qualquer programa local controle o Live.
+
+A bridge só escuta em loopback, a menos que `ABLETON_MIND_ALLOW_REMOTE=1` esteja definido.
+
+## 6. Conflitos e retries
+
+Sete escritas aceitam `expected_rev` e `operation_id`. A bridge compara `expected_rev` com um hash do estado atual e recusa escritas desatualizadas com `STATE_CONFLICT` (`-32010`). Ela guarda os últimos 256 resultados por `operation_id`, então repetir a mesma chamada devolve o resultado salvo em vez de aplicar duas vezes. Veja [Tools](./tools/#deteccao-de-conflito-e-retry-seguro).
+
+## 7. Fluxo de uma chamada
+
+Para `play`:
+
+1. O cliente MCP chama a tool `play`.
+2. O servidor valida a entrada com Zod.
+3. O servidor chama o método `transport.play` da bridge.
+4. A bridge agenda o trabalho na main thread do Live.
+5. A bridge lê o estado, inicia a reprodução só se precisar e lê o estado de novo.
+6. O servidor devolve `{ ok, verified, changed, is_playing, current_song_time, diff }`.
+
+## 8. Organização dos arquivos
+
+```text
 ableton-mind/
-├─ src/                          # MCP server TS
-│  ├─ index.ts                   # entry stdio
-│  ├─ server/                    # MCP plumbing
-│  ├─ live-client/               # TCP NDJSON + handshake
-│  ├─ tools/                     # `play` (1ª tool)
-│  └─ utils/
-├─ live/AbletonMind/             # Remote Script Python
-│  ├─ __init__.py                # ControlSurface entry
-│  ├─ bridge.py                  # TCP server + dispatcher
-│  ├─ handlers/                  # transport, track, clip, system
-│  ├─ schemas.py                 # dataclasses I/O
-│  ├─ transactions.py            # begin/end_undo_step helper
-│  └─ tests/                     # unittest offline (LiveAPI mock)
-├─ docs/architecture.md          # este arquivo
-├─ _workspace/                   # estado do harness (não distribuído)
-└─ PLAN.md                       # fonte da verdade
+├─ src/                         # servidor MCP em TypeScript
+│  ├─ index.ts                  # entrada stdio
+│  ├─ server/                   # infraestrutura MCP
+│  ├─ live-client/              # TCP NDJSON + handshake
+│  ├─ tools/                    # tools MCP + toolsets
+│  ├─ generators/               # ritmo, harmonia, baixo, transformações
+│  ├─ notation/                 # notação compacta de clip
+│  ├─ offline/                  # leitores de .als / .adv
+│  ├─ audio/                    # WAV, LUFS, espectrograma
+│  ├─ feedback/                 # verificação e releitura
+│  ├─ llm/                      # copilot local
+│  ├─ resources/                # resources MCP
+│  ├─ prompts/                  # prompts MCP
+│  ├─ knowledge/                # devices e escalas
+│  └─ recipes/                  # loader/runner de recipes
+├─ live/AbletonMind/            # Remote Script em Python
+│  ├─ bridge.py                 # servidor TCP + dispatcher
+│  ├─ handlers/                 # transport, track, clip, system, ...
+│  ├─ listeners.py              # assinaturas da LiveAPI
+│  ├─ config.py                 # bridge.json: secret + permissões
+│  ├─ revision.py               # hashes de estado para expected_rev
+│  ├─ jobs.py                   # jobs cooperativos
+│  ├─ transactions.py           # undo steps
+│  └─ tests/                    # testes sem o Live
+├─ docs/                        # VitePress em inglês
+├─ docs/pt/                     # páginas em português
+├─ recipes/                     # recipes JSON distribuídas
+├─ dxt/                         # manifesto MCPB/DXT
+└─ _workspace/                  # estado do harness, contratos, ADRs e QA
 ```
 
-Phase 1 adiciona `knowledge/`, `recipes/`, `scripts/`, `dxt/`, `tests/` E2E.
+## 9. Onde instalar o Remote Script
 
-## 6. Instalação do Remote Script
+- macOS: `~/Music/Ableton/User Library/Remote Scripts/AbletonMind/`
+- Windows: `~/Documents/Ableton/User Library/Remote Scripts/AbletonMind/`
 
-Caminhos exigidos pelo Live para ele enxergar Control Surfaces personalizados:
+Depois de copiar ou criar o symlink, ative `AbletonMind` no Live em Preferences -> Link, Tempo & MIDI -> Control Surface.
 
-- **macOS:** `~/Music/Ableton/User Library/Remote Scripts/AbletonMind/`
-- **Windows:** `~/Documents/Ableton/User Library/Remote Scripts/AbletonMind/`
+## 10. Threading
 
-Após copiar (ou symlink em dev):
-1. Abra **Preferences → Link, Tempo, MIDI → Control Surface**.
-2. Selecione `AbletonMind` na lista.
-3. Live carrega o script; bridge sobe TCP em `:9876`.
+A LiveAPI precisa rodar na main thread do Live. O servidor TCP roda em uma thread daemon, enfileira o trabalho no scheduler da ControlSurface e devolve o resultado à thread do socket.
 
-Phase 7 entrega isso via instalador `.mcpb` e CLI `ableton-mind doctor`.
+Operações longas devem rodar como jobs: fatias pequenas reagendadas na main thread, para que `job.status` e `job.cancel` continuem respondendo. O registry existe, mas nenhuma operação distribuída o usa ainda.
 
-## 7. Threading no bridge
+## 11. Invariantes de design
 
-LiveAPI **só pode ser acessada do main thread do Live**. O TCP server roda em thread separada (daemon). Requests JSON-RPC são empacotados e despachados para o main thread via fila + `Live.Base.Timer.set_timer`/`schedule_message`. Resposta volta na thread de socket via Future.
+Estes são os critérios de aceite do PLAN.md para tools:
 
-> Decisão do implementador (`python-bridge-engineer`) está em `_workspace/01_bridge_summary.md`. Se foi adotado dispatch direto na thread do socket por simplicidade, anotar como débito técnico em `_workspace/tech-debt.md`.
-
-## 8. Roadmap a partir daqui
-
-PLAN.md §12. Próximo:
-- **Phase 0 — fechamento:** smoke test contra Live real (Ciclo 2 ou 3).
-- **Phase 1 — paridade ahujasid:** 22 tools, transações, verify loop, browser tree.
-- **Phase 2 — paridade AbletonOSC:** todos getters/setters do LOM, listeners → MCP notifications.
-
-Acompanhar status atual em [`_workspace/PROGRESS.md`](../_workspace/PROGRESS.md).
+1. Idempotente. As exceções avisam na descrição: geradores e notação acrescentam notas.
+2. Transacional quando altera vários objetos do Live.
+3. Reversível em operações destrutivas.
+4. Lê antes de escrever.
+5. Usa o schema para parâmetros de device.
+6. Devolve `{ ok, verified, diff }`, não só `ok`.

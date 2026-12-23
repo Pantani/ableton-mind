@@ -6,13 +6,15 @@ This file provides guidance to Codex (Codex.ai/code) when working with code in t
 
 This repo has moved past the original planning-only state. Treat [PLAN.md](PLAN.md) as the scope source of truth, and `_workspace/PROGRESS.md` as the current implementation state.
 
-Before scaffolding anything, confirm with the user that the open decisions in [PLAN.md §13](PLAN.md) are resolved (TS vs Python, min Live version, Mac-first vs cross-platform, name, license, etc.). Several were pending input as of the last session.
+The [PLAN.md §13](PLAN.md) decisions are settled except where that section says otherwise. PLAN.md §12 has the current phase status and the ordered next steps.
+
+`0.1.2` is incompatible with `0.1.1` (bridge auth, protocol 0.2): server and Remote Script must match. When a tool, env var or bridge method changes, update `CHANGELOG.md`, `docs/tools/index.md`, `docs/roadmap.md` and their `docs/pt/` versions in the same change.
 
 ## What ableton-mind is
 
 An MCP (Model Context Protocol) server that exposes the full Ableton Live Object Model (LOM) to LLMs, modeled on the `tdmcp` (TouchDesigner) project. The differentiators vs existing work ([ahujasid/ableton-mcp](https://github.com/ahujasid/ableton-mcp) at ~10% LOM, [ideoforms/AbletonOSC](https://github.com/ideoforms/AbletonOSC) which isn't MCP) are spelled out in [PLAN.md §1](PLAN.md):
 
-1. **~100% LOM coverage** (~180 tools planned across 21 domains — see §4).
+1. **~100% LOM coverage** (target: ~60–80 consolidated tools plus opt-in toolsets — see §4 and §8.1; 49 exist today).
 2. **Embedded knowledge base** — JSON schemas for 50+ native Live 12 devices, scales, grooves, packs, MIDI standards (§5). Goal: LLM never guesses parameter names/ranges.
 3. **Recipes** — declarative JSON for drum kits, basslines, racks, arrangements by genre (§6). Server expands recipes into tool sequences.
 4. **create → verify → preview loop** — after each batch, re-read state and diff against intent; optional render/screenshot for the LLM to "see" the result (§7).

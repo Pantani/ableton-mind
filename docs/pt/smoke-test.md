@@ -1,6 +1,6 @@
 # Smoke Test — ableton-mind end-to-end
 
-Roteiro manual para validar que server TS + bridge Python + Live conversam. **Este é o gate de fechamento da Phase 0.** Não há como rodar automaticamente em sandbox (precisa GUI do Live aberta).
+Roteiro manual para validar que server TS + bridge Python + Live conversam. Precisa da GUI do Live aberta, então não roda em CI. Rode antes de cada release.
 
 ## Pré-requisitos
 
@@ -50,32 +50,33 @@ npm run build
 
 Esperado: `dist/index.js` criado, sem erros de TS.
 
-## 4. Conectar manualmente (sem MCP client) — handshake check
+## 4. Conectar manualmente (sem cliente MCP)
 
-Antes de plugar no Claude Desktop, valide handshake direto via `netcat`:
-
-```bash
-printf '{"jsonrpc":"2.0","id":1,"method":"system.hello","params":{"client":"manual","version":"0.0.0"}}\n' | nc 127.0.0.1 9876
-```
-
-Esperado (na mesma linha):
-```json
-{"jsonrpc":"2.0","id":1,"result":{"bridge":"ableton-mind/python","version":"0.0.1","live_version":"12.0.10","python_version":"3.11.6","protocol_version":"0.1"}}
-```
-
-Se travar ou der `connection refused`: o Remote Script não foi carregado, ou o slot Control Surface não foi confirmado.
-
-## 5. Ping + play + stop direto via netcat
+Antes de usar um cliente MCP, valide a bridge direto. Toda conexão precisa se autenticar primeiro, com o segredo que o Live criou em `~/.ableton-mind/bridge.json`:
 
 ```bash
-printf '%s\n%s\n%s\n' \
-  '{"jsonrpc":"2.0","id":1,"method":"system.ping"}' \
-  '{"jsonrpc":"2.0","id":2,"method":"transport.play","params":{"from_beginning":false}}' \
-  '{"jsonrpc":"2.0","id":3,"method":"transport.stop"}' \
-  | nc 127.0.0.1 9876
+TOKEN=$(node -p "JSON.parse(require('fs').readFileSync(require('os').homedir()+'/.ableton-mind/bridge.json','utf8')).secret")
+HELLO="{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"system.hello\",\"params\":{\"client\":\"manual\",\"version\":\"0.0.0\",\"auth_token\":\"$TOKEN\"}}"
+printf '%s\n' "$HELLO" | nc -w 2 127.0.0.1 9876
 ```
 
-Esperado: 3 responses; durante o id=2 o Live deve começar a tocar; após o id=3, parar.
+Esperado: uma resposta JSON-RPC com `"protocol_version": "0.2"`, `capabilities`, `read_only` e `permissions`.
+
+Se travar ou der `connection refused`, o Remote Script não foi carregado ou o slot de Control Surface não foi confirmado. Se o arquivo não existir, o Live está rodando um Remote Script antigo.
+
+## 5. Ping, play e stop via netcat
+
+No mesmo terminal, para `$HELLO` continuar definido:
+
+```bash
+printf '%s\n%s\n%s\n%s\n' "$HELLO" \
+  '{"jsonrpc":"2.0","id":2,"method":"system.ping"}' \
+  '{"jsonrpc":"2.0","id":3,"method":"transport.play","params":{"from_beginning":false}}' \
+  '{"jsonrpc":"2.0","id":4,"method":"transport.stop"}' \
+  | nc -w 2 127.0.0.1 9876
+```
+
+Esperado: 4 respostas. O Live começa a tocar no request 3 e para no 4.
 
 ## 6. Smoke via servidor MCP
 
@@ -109,25 +110,38 @@ Outras tools para testar nesta ordem:
 3. `track_create` com `type=midi` — track nova aparece.
 4. `create_midi_clip` com `track_index=0, clip_slot_index=0, length_beats=4` — clip vazio de 1 bar criado.
 
-## 7. Critérios de PASS
+## 7. Funções novas da 0.1.2
+
+Ainda não há teste registrado delas no Live real. Use um set vazio.
+
+1. `track_get_info`, depois mude o volume da track à mão, depois `track_set_volume` com o `rev` antigo em `expectedRev`. Esperado: `STATE_CONFLICT` e volume inalterado.
+2. `track_set_volume` duas vezes com o mesmo `operationId`. Esperado: o segundo resultado traz `replayed: true`.
+3. `gen_euclid` com 16 steps e 5 pulses em um clip vazio. Esperado: 5 notas no Live.
+4. `clip_read_notation` nesse clip, depois `clip_write_notation` com o texto em outro clip vazio. Esperado: os dois clips iguais.
+5. Coloque `"read_only": true` em `~/.ableton-mind/bridge.json` e reinicie o Live. Esperado: `track_list` funciona e `set_tempo` é recusado. Volte o valor e reinicie.
+6. `offline_inspect_als` em um set salvo e `audio_spectrogram` em um `.wav` exportado. Esperado: lista de tracks correta e imagem visível.
+
+## 8. Critérios de PASS
 
 | Critério | Como verificar |
 |---|---|
-| Handshake responde com `protocol_version: "0.1"` | passo 4 |
+| Handshake responde com `protocol_version: "0.2"` | passo 4 |
 | Play/stop refletem no transport do Live | passo 5 |
 | Tool MCP `play` funciona end-to-end via Claude Desktop | passo 6 |
 | Undo do Live (Cmd+Z) desfaz `track_create` em UMA undo step | manual após passo 6 |
+| Conflitos, retries, geradores, notação, somente leitura e arquivos funcionam como descrito | passo 7 |
 | Idempotência: chamar `play` 2x retorna `changed: true` então `changed: false` | manual |
 
-Se todos passarem → Phase 0 está FECHADA. Registre no `_workspace/PROGRESS.md` com data e atualize `qa/cycle-2-report.md`.
+Registre data, versão do Live e evidências no `_workspace/PROGRESS.md` e no relatório de QA correspondente.
 
-## 8. Falhas comuns
+## 9. Falhas comuns
 
+- `authentication failed` ou `authentication required` → token ausente ou antigo. Leia de novo do `bridge.json`.
 - `connection refused` na porta 9876 → Remote Script não carregou. Cheque o Log File do Live por exceções Python.
 - `protocol_version mismatch` → bridge nova, server velho (ou vice-versa). Confira `git log` em `live/AbletonMind/handlers/system.py` e `src/live-client/handshake.ts`.
 - Live trava ao chamar uma tool → algum handler tocou LiveAPI fora do main thread. Cheque que `BridgeServer.__init__` recebeu `ctrl` (não `headless=True`).
 
-## 9. Reverter
+## 10. Reverter
 
 ```bash
 rm ~/Music/Ableton/User\ Library/Remote\ Scripts/AbletonMind  # remove o symlink

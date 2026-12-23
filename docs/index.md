@@ -19,22 +19,22 @@ hero:
 features:
   - icon: 🎛️
     title: Live tools, not guesses
-    details: 36 MCP tools today, targeting ~180 across the 21 Live Object Model domains — transport, tracks, clips, devices, automation, browser, arrangement, Push and more.
+    details: 49 MCP tools for transport, tracks, clips, scenes, devices, automation, browser and Push, with an optional toolset filter.
   - icon: 🧠
     title: Embedded knowledge base
-    details: 55+ Live 12 native devices with parameter schemas (name, range, default, unit). The LLM never guesses "Osc 1 Position".
+    details: 55 Live 12 native devices with parameter schemas (name, range, default, unit). The LLM never guesses "Osc 1 Position".
   - icon: 🍳
-    title: Music recipes
-    details: 14 declarative JSON recipes for drums, bass, chords, racks, arrangements, mixing and live performance.
+    title: Recipes and generators
+    details: 14 recipes for drums, bass, chords, racks, arrangements, mixing and live performance, plus generators for rhythm, harmony, melody and bass.
   - icon: 🔁
     title: Verify loop
-    details: After every batch, re-read state and diff against intent. Tools return { ok, verified, diff } — not just ok.
+    details: Writes read the state back and report what changed, so the assistant does not have to assume it worked.
   - icon: 📡
     title: Reactive listeners
-    details: LOM property changes become MCP notifications. The LLM "sees" the user play, record, change tempo.
-  - icon: 📦
-    title: Distribution path
-    details: Source install, npm, GitHub Release .mcpb, Docker build and MCP Registry are ready for 0.1.1; Glama has a listing, but its hosted release is a separate admin publish flow.
+    details: Tempo, playback, track and clip changes in Live become MCP notifications.
+  - icon: 🔒
+    title: You stay in control
+    details: Authenticated local bridge, permission classes, a read-only mode, conflict detection and no telemetry.
 ---
 
 ## Two ways in
@@ -45,8 +45,8 @@ features:
 
 ## Current status
 
-**36 MCP tools**, **5 prompts**, **3 MCP resources**, **55 device schemas**, **14 recipes** across 7/7 categories, **verify loop 23/23 mutation/preview tools**, and **real Ableton Live 12.4.1 smoke PASS** for core bridge/session/transport/track flows.
+ableton-mind is **alpha**. The current version is `0.1.2`, with 49 tools. Coming from `0.1.1`? [Upgrade the server and the Remote Script together](./guide/installation#upgrading).
 
-Validation gates are green for `0.1.1`, including typecheck, lint, tests, build, `.mcpb`, docs build, package dry-runs and doctor. npm, GitHub Release `.mcpb` and MCP Registry are published. Glama has a listing, but its hosted release requires the Glama admin Deploy -> Make Release flow; Smithery indexing and ghcr.io availability should be verified per channel. TD-030 Push 2/3 hardware smoke remains hardware-blocked until physical hardware is available.
+Core flows were tested on Ableton Live 12.4.1 on macOS. Features new in `0.1.2` have automated tests but no recorded run on real Live yet.
 
-Phase 8 is not a broad long-tail release yet. Slice 1 delivers read-only Max for Live/plug-in introspection and Link/remote status discovery. Deeper M4L control, VST3 sidecars, remote DAW integration and mobile companion work remain pending, and real Live smoke for M4L/plug-in/Link is still unproven in this pass.
+See the [roadmap](./roadmap) for what works, what is missing and what comes next.

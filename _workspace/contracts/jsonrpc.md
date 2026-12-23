@@ -3,6 +3,7 @@
 **Version:** 0.1 (Phase 0 Spike)
 **Owners:** ts-server-engineer (client), python-bridge-engineer (server)
 **Status:** Frozen for Phase 0. Mutations → ADR.
+**Extended by:** protocol 0.2, which adds authentication, permissions and error codes `-32020..-32023` ([cycle-a-safety.md](cycle-a-safety.md)) and `expected_rev`, `operation_id`, jobs and error codes `-32010`/`-32011` ([cycle-b-concurrency.md](cycle-b-concurrency.md)).
 
 ## Transport
 

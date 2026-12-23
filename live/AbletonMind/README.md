@@ -1,4 +1,4 @@
-# AbletonMind — Remote Script (Phase 0)
+# AbletonMind — Remote Script
 
 NDJSON JSON-RPC 2.0 TCP server that runs inside Ableton Live as a
 `Control Surface`. It exposes the Live API to the TypeScript MCP server.
@@ -9,8 +9,8 @@ NDJSON JSON-RPC 2.0 TCP server that runs inside Ableton Live as a
   only when the OS/network layer restricts access to trusted clients.
 - Incoming NDJSON frames are capped at 1 MiB by default.
 - Stdlib only; no pip dependencies.
-- Live 12 / Python 3.11 is the Phase 0 priority. Live 11 / Python 3.7
-  compatibility stays for Phase 1.
+- Live 12 / Python 3.11 is the tested target. The code stays Python 3.7
+  compatible for Live 11, which has no recorded smoke test.
 
 ## Installation
 
@@ -52,6 +52,17 @@ New-Item -ItemType Junction `
 
 ## Bridge Safety
 
+On first start inside Live, the bridge creates `~/.ableton-mind/bridge.json`
+(mode `0600`) with a random `secret`. Every connection must send it as
+`auth_token` in `system.hello`. The same file holds `read_only`, `permissions`
+and `audit`. Restart Live after editing it.
+
+- `ABLETON_MIND_BRIDGE_CONFIG` overrides the path.
+- `ABLETON_MIND_NO_AUTH=1` disables authentication. Headless mode
+  (`python3 -m AbletonMind`, tests) never requires it.
+
+See `_workspace/contracts/cycle-a-safety.md` for the full contract.
+
 The Remote Script controls Live, so the TCP bridge is loopback-only by default.
 For a remote or Docker-hosted MCP server, expose the bridge only on a trusted
 network and set:
@@ -69,26 +80,58 @@ The TypeScript client also limits pending requests and incoming frame size with
 - macOS: `~/Library/Preferences/Ableton/Live <version>/Log.txt`
 - Windows: `%USERPROFILE%\AppData\Roaming\Ableton\Live <version>\Preferences\Log.txt`
 
-## Phase 0 Methods
+## Methods
 
-| Method | Idempotent? | Transactional? |
+Protocol version `0.2`, 37 public methods. "Guarded" methods accept
+`expected_rev` and `operation_id` (see
+`_workspace/contracts/cycle-b-concurrency.md`).
+
+| Method | Permission | Guarded |
 |---|---|---|
-| `system.hello` | n/a | no |
-| `system.ping` | n/a | no |
-| `transport.play` | yes | no |
-| `transport.stop` | yes | no |
-| `transport.set_tempo` | yes | no |
-| `track.list` | n/a (read-only) | no |
-| `clip.create_midi` | yes (rejects occupied slot) | yes |
-
-See `_workspace/contracts/phase0-methods.md` for the full params and return
-schema.
+| `arrangement.add_automation_point` | edit |  |
+| `browser.get_categories` | read |  |
+| `browser.load_item` | edit |  |
+| `clip.add_notes` | edit | yes |
+| `clip.create_midi` | edit |  |
+| `clip.envelope_set_points` | edit |  |
+| `clip.fire` | transport |  |
+| `clip.get_notes` | read |  |
+| `clip.set_loop` | edit | yes |
+| `clip.set_name` | edit | yes |
+| `clip.stop` | transport |  |
+| `device.get_parameters` | read |  |
+| `device.inspect_patcher` | read |  |
+| `device.inspect_plugin` | read |  |
+| `device.set_parameter` | edit | yes |
+| `job.cancel` | read |  |
+| `job.status` | read |  |
+| `push.set_button_led` | edit |  |
+| `push.set_mode` | edit |  |
+| `push.set_pad_color` | edit |  |
+| `render.preview` | read |  |
+| `scene.fire` | transport |  |
+| `session.diff` | read |  |
+| `session.get_info` | read |  |
+| `session.link_status` | read |  |
+| `session.snapshot` | read |  |
+| `system.hello` | read |  |
+| `system.ping` | read |  |
+| `track.create` | edit |  |
+| `track.get_info` | read |  |
+| `track.list` | read |  |
+| `track.set_name` | edit | yes |
+| `track.set_volume` | edit | yes |
+| `track.upsert` | edit |  |
+| `transport.play` | transport |  |
+| `transport.set_tempo` | transport | yes |
+| `transport.stop` | transport |  |
 
 ## Offline Tests
 
+From the repo root:
+
 ```bash
-cd <repo root>
-python -m unittest discover -s live/AbletonMind/tests -t .
+npm run test:bridge
 ```
 
 The LiveAPI fakes live in `live/AbletonMind/tests/_fakes/live_api.py`.
@@ -96,4 +139,5 @@ No test depends on Live being open.
 
 ## Smoke Against Real Live
 
-Not run in this cycle; left for Cycle 2 (architect + qa-integration smoke).
+Last recorded pass: Live 12.4.1 on macOS, June 2026, before protocol `0.2`.
+Follow `docs/smoke-test.md` to repeat it.

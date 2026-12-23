@@ -1,6 +1,6 @@
 # Smoke Test
 
-Manual checklist for validating the TypeScript server, Python bridge and Ableton Live end to end. This is the Phase 0 closing gate because it requires the Live GUI.
+Manual checklist for validating the TypeScript server, Python bridge and Ableton Live end to end. It needs the Live GUI, so it cannot run in CI. Run it before each release.
 
 ## Prerequisites
 
@@ -42,27 +42,31 @@ Expected: `dist/index.js` exists and TypeScript build succeeds.
 
 ## 4. Manual Handshake
 
-Before using an MCP client, validate the bridge directly:
+Before using an MCP client, validate the bridge directly. Every connection must authenticate first, with the secret Live created in `~/.ableton-mind/bridge.json`:
 
 ```bash
-printf '{"jsonrpc":"2.0","id":1,"method":"system.hello","params":{"client":"manual","version":"0.0.0"}}\n' | nc 127.0.0.1 9876
+TOKEN=$(node -p "JSON.parse(require('fs').readFileSync(require('os').homedir()+'/.ableton-mind/bridge.json','utf8')).secret")
+HELLO="{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"system.hello\",\"params\":{\"client\":\"manual\",\"version\":\"0.0.0\",\"auth_token\":\"$TOKEN\"}}"
+printf '%s\n' "$HELLO" | nc -w 2 127.0.0.1 9876
 ```
 
-Expected: one JSON-RPC response containing bridge version, Live version, Python version and `protocol_version`.
+Expected: one JSON-RPC response with `"protocol_version": "0.2"`, `capabilities`, `read_only` and `permissions`.
 
-If this hangs or returns connection refused, the Remote Script was not loaded or the Control Surface slot was not activated.
+If this hangs or returns connection refused, the Remote Script was not loaded or the Control Surface slot was not activated. If the file does not exist, Live is running an older Remote Script.
 
 ## 5. Ping, Play and Stop by Netcat
 
+In the same terminal, so `$HELLO` is still set:
+
 ```bash
-printf '%s\n%s\n%s\n' \
-  '{"jsonrpc":"2.0","id":1,"method":"system.ping"}' \
-  '{"jsonrpc":"2.0","id":2,"method":"transport.play","params":{"from_beginning":false}}' \
-  '{"jsonrpc":"2.0","id":3,"method":"transport.stop"}' \
-  | nc 127.0.0.1 9876
+printf '%s\n%s\n%s\n%s\n' "$HELLO" \
+  '{"jsonrpc":"2.0","id":2,"method":"system.ping"}' \
+  '{"jsonrpc":"2.0","id":3,"method":"transport.play","params":{"from_beginning":false}}' \
+  '{"jsonrpc":"2.0","id":4,"method":"transport.stop"}' \
+  | nc -w 2 127.0.0.1 9876
 ```
 
-Expected: three responses. Live starts playing for request 2 and stops for request 3.
+Expected: four responses. Live starts playing for request 3 and stops for request 4.
 
 ## 6. Smoke Through an MCP Client
 
@@ -91,25 +95,38 @@ Then test in this order:
 3. `track_create` with `type=midi` creates a MIDI track.
 4. `create_midi_clip` creates an empty clip in a target session slot.
 
-## 7. PASS Criteria
+## 7. Features New in 0.1.2
+
+These have no recorded run on real Live yet. Use an empty set.
+
+1. `track_get_info`, then change that track's volume by hand, then `track_set_volume` with the old `rev` as `expectedRev`. Expected: `STATE_CONFLICT`, volume unchanged.
+2. `track_set_volume` twice with the same `operationId`. Expected: the second result has `replayed: true`.
+3. `gen_euclid` with 16 steps and 5 pulses into an empty clip. Expected: 5 notes in Live.
+4. `clip_read_notation` on that clip, then `clip_write_notation` with the text into another empty clip. Expected: both clips match.
+5. Set `"read_only": true` in `~/.ableton-mind/bridge.json` and restart Live. Expected: `track_list` works and `set_tempo` is refused. Restore the value and restart.
+6. `offline_inspect_als` on a saved set and `audio_spectrogram` on an exported `.wav`. Expected: a matching track list and a visible image.
+
+## 8. PASS Criteria
 
 | Criterion | How to verify |
 |---|---|
-| Handshake returns protocol version | Step 4 |
+| Handshake returns protocol version `0.2` | Step 4 |
 | Play/stop reflect in Live transport | Step 5 |
 | MCP `play` works through the client | Step 6 |
 | Live undo reverses `track_create` in one step | Manual Cmd+Z after Step 6 |
+| Conflicts, retries, generators, notation, read-only and file tools behave as described | Step 7 |
 | `play` is idempotent | Calling twice returns changed true, then changed false |
 
-If every criterion passes, Phase 0 is closed. Record date, Live version and evidence in `_workspace/PROGRESS.md` and the matching QA report.
+Record date, Live version and evidence in `_workspace/PROGRESS.md` and the matching QA report.
 
-## 8. Common Failures
+## 9. Common Failures
 
+- `authentication failed` or `authentication required`: the token is missing or stale. Read it again from `bridge.json`.
 - `connection refused` on port 9876: Remote Script did not load. Check Live's Log File for Python exceptions.
 - `protocol_version mismatch`: server and bridge versions are out of sync.
 - Live freezes on a tool call: a handler likely touched LiveAPI off the main thread.
 
-## 9. Revert
+## 10. Revert
 
 ```bash
 rm ~/Music/Ableton/User\ Library/Remote\ Scripts/AbletonMind

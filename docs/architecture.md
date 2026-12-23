@@ -27,7 +27,7 @@ AbletonMind Remote Script
 
 ## 3. Bridge Protocol
 
-The canonical contract is in [`_workspace/contracts/jsonrpc.md`](../_workspace/contracts/jsonrpc.md).
+The base contract is [`jsonrpc.md`](https://github.com/Pantani/ableton-mind/blob/main/_workspace/contracts/jsonrpc.md). Protocol 0.2 adds [safety](https://github.com/Pantani/ableton-mind/blob/main/_workspace/contracts/cycle-a-safety.md) and [concurrency](https://github.com/Pantani/ableton-mind/blob/main/_workspace/contracts/cycle-b-concurrency.md).
 
 - Transport: TCP NDJSON. Each message is one UTF-8 JSON line ending in `\n`.
 - Envelope: JSON-RPC 2.0 request, response or notification.
@@ -45,13 +45,40 @@ The server sends `system.hello` immediately after connecting:
   "jsonrpc": "2.0",
   "id": 1,
   "method": "system.hello",
-  "params": { "client": "ableton-mind/ts", "version": "0.0.21" }
+  "params": { "client": "ableton-mind/ts", "version": "0.1.2", "auth_token": "<secret>" }
 }
 ```
 
-The bridge responds with bridge version, Live version, Python version and protocol version.
+The bridge responds with bridge version, Live version, Python version, protocol version (`0.2`), its `capabilities`, and the effective `read_only` and `permissions` settings.
 
-## 5. Tool Call Flow
+## 5. Safety
+
+On first start inside Live, the bridge creates `~/.ableton-mind/bridge.json`, readable only by your user:
+
+```json
+{
+  "version": 1,
+  "secret": "<64 hex characters>",
+  "read_only": false,
+  "permissions": ["transport", "edit", "files", "delete"],
+  "audit": false
+}
+```
+
+- **Authentication.** The server reads `secret` and sends it as `auth_token`. A wrong or missing token gets `AUTH_FAILED` and the connection closes. Any other call before `system.hello` gets `AUTH_REQUIRED`.
+- **Permissions.** Each bridge method has a class: `read`, `transport`, `edit`, `files` or `delete`. Remove a class from `permissions` to block it. `read_only: true` blocks everything except `read`.
+- **Audit log.** Refused calls are always logged. Set `audit` to `true` to log allowed writes too. Arguments are never logged.
+- **Deletes** will require confirmation from the user. No current tool deletes anything.
+
+Restart Live after editing the file. Set `ABLETON_MIND_BRIDGE_CONFIG` to move it. `ABLETON_MIND_NO_AUTH=1` turns authentication off, but it must be set for both Live and the server, and it lets any local program control Live.
+
+The bridge listens on loopback only unless `ABLETON_MIND_ALLOW_REMOTE=1` is set.
+
+## 6. Conflicts and Retries
+
+Seven writes accept `expected_rev` and `operation_id`. The bridge compares `expected_rev` with a hash of the current state and refuses stale writes with `STATE_CONFLICT` (`-32010`). It keeps the last 256 `operation_id` results so an exact retry is replayed, not applied twice. See [Tools](./tools/#conflict-detection-and-safe-retries).
+
+## 7. Tool Call Flow
 
 For `play`:
 
@@ -62,7 +89,7 @@ For `play`:
 5. The bridge reads state, starts playback only if needed, then reads back state.
 6. The server returns `{ ok, verified, changed, is_playing, current_song_time, diff }`.
 
-## 6. File Layout
+## 8. File Layout
 
 ```text
 ableton-mind/
@@ -70,7 +97,13 @@ ableton-mind/
 │  ├─ index.ts                  # stdio entrypoint
 │  ├─ server/                   # MCP plumbing
 │  ├─ live-client/              # TCP NDJSON + handshake
-│  ├─ tools/                    # MCP tools
+│  ├─ tools/                    # MCP tools + toolsets
+│  ├─ generators/               # rhythm, harmony, bass, transforms
+│  ├─ notation/                 # compact clip notation
+│  ├─ offline/                  # .als / .adv readers
+│  ├─ audio/                    # WAV decode, LUFS, spectrogram
+│  ├─ feedback/                 # verify and read-back helpers
+│  ├─ llm/                      # local copilot
 │  ├─ resources/                # MCP resources
 │  ├─ prompts/                  # MCP prompts
 │  ├─ knowledge/                # embedded device/scales data
@@ -79,6 +112,9 @@ ableton-mind/
 │  ├─ bridge.py                 # TCP server + dispatcher
 │  ├─ handlers/                 # transport, track, clip, system, ...
 │  ├─ listeners.py              # LiveAPI subscriptions
+│  ├─ config.py                 # bridge.json: secret + permissions
+│  ├─ revision.py               # state hashes for expected_rev
+│  ├─ jobs.py                   # cooperative background jobs
 │  ├─ transactions.py           # undo-step helpers
 │  └─ tests/                    # offline unittest coverage
 ├─ docs/                        # VitePress English root
@@ -88,22 +124,24 @@ ableton-mind/
 └─ _workspace/                  # harness state, contracts, ADRs and QA
 ```
 
-## 7. Remote Script Install Paths
+## 9. Remote Script Install Paths
 
 - macOS: `~/Music/Ableton/User Library/Remote Scripts/AbletonMind/`
 - Windows: `~/Documents/Ableton/User Library/Remote Scripts/AbletonMind/`
 
 After copying or symlinking the folder, enable `AbletonMind` in Live under Preferences -> Link, Tempo & MIDI -> Control Surface.
 
-## 8. Threading
+## 10. Threading
 
 LiveAPI must run on Live's main thread. The TCP server runs on a daemon thread, queues JSON-RPC work into the ControlSurface scheduler and sends the result back to the socket thread when complete.
 
-## 9. Design Invariants
+Long operations are meant to run as jobs: small slices rescheduled on the main thread, so `job.status` and `job.cancel` keep responding. The registry exists, but no shipped operation uses it yet.
 
-Every tool follows the PLAN.md invariants:
+## 11. Design Invariants
 
-1. Idempotent.
+These are the PLAN.md acceptance criteria for tools:
+
+1. Idempotent. Exceptions say so in their description: generators and notation writes append notes.
 2. Transactional when it mutates multiple Live objects.
 3. Reversible for destructive operations.
 4. Read-before-write.

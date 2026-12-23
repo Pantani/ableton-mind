@@ -17,6 +17,24 @@ node dist/cli/doctor.js
 
 Then confirm Live has `AbletonMind` selected under Preferences -> Link, Tempo & MIDI -> Control Surface.
 
+## Authentication or bridge config errors
+
+- **`bridge config not found`**: Live has not created `~/.ableton-mind/bridge.json`. Open Live with the `AbletonMind` control surface active. If it is already open, the installed Remote Script is older than the server: [upgrade both](./installation#upgrading).
+- **`authentication failed`**: the server and Live are reading different files. Check `ABLETON_MIND_BRIDGE_CONFIG`, and in Docker check the mounted file.
+- **`authentication required`**: the server is older than the Remote Script. Upgrade it.
+
+## The assistant can read but not change anything
+
+`permission not granted` or `read_only mode` comes from `~/.ableton-mind/bridge.json`. Check `read_only` and `permissions`, then restart Live. See [Safety](../architecture#_5-safety).
+
+## `STATE_CONFLICT`
+
+The set changed after the assistant read it, so the write was refused and nothing was applied. Ask it to read the state again and redo the plan.
+
+## Notes are doubled
+
+Generators and clip notation add notes to what is already in the clip. Write into an empty clip instead.
+
 ## Remote Script is not installed
 
 From the repo:

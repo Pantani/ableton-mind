@@ -1,10 +1,10 @@
 # Distribution
 
-How `ableton-mind` reaches end users for the `0.1.1` release.
+How `ableton-mind` reaches end users. The current version is `0.1.2`.
 
 ## Release status
 
-`0.1.1` is published on npm, GitHub Releases and the official MCP Registry. Glama has a server listing, but a Glama hosted release is a separate release action that must be completed in the Glama admin UI. Smithery metadata is present in `smithery.yaml`, but the hosted listing can lag indexing. Do not assume ghcr.io is live without checking the container registry.
+Releases go to npm, GitHub Releases, ghcr.io and the official MCP Registry. npm and the MCP Registry are published manually after the GitHub Release, so they can lag it. Glama has a server listing, but a Glama hosted release is a separate release action that must be completed in the Glama admin UI. Smithery metadata is present in `smithery.yaml`, but the hosted listing can lag indexing. Do not assume ghcr.io is live without checking the container registry.
 
 Ableton integration has two pieces:
 
@@ -12,6 +12,8 @@ Ableton integration has two pieces:
 - Remote Script: Python files under `live/AbletonMind/` that must be installed into Ableton Live's User Library and activated in Live preferences.
 
 Hosted channels can run the MCP server, but they cannot control a local Ableton Live instance unless the Remote Script bridge is reachable from that server.
+
+Both pieces must come from the same version: `0.1.2` requires bridge authentication, which `0.1.1` does not support. See [Upgrading](./guide/installation#upgrading).
 
 The Remote Script bridge binds to `127.0.0.1` by default and rejects non-loopback hosts unless `ABLETON_MIND_ALLOW_REMOTE=1` is set. Use that only behind a trusted OS/network boundary.
 
@@ -69,7 +71,7 @@ npm run build
 npm run build:mcpb
 ```
 
-Install by dragging `build/ableton-mind-0.1.1.mcpb` into Claude Desktop or by using an MCPB installer.
+Install by dragging `build/ableton-mind-0.1.2.mcpb` into Claude Desktop or by using an MCPB installer.
 
 The bundle installs and runs the Node MCP server. It also includes the Remote Script files and installer script for reference, but Claude Desktop does not automatically copy those files into Ableton Live. Install the Remote Script separately through the npm/source installer, then activate it in Live:
 
@@ -79,7 +81,7 @@ Live -> Preferences -> Link/Tempo/MIDI -> Control Surface -> AbletonMind.
 
 The Claude Code marketplace catalog lives at `.claude-plugin/marketplace.json`.
 It lists a lightweight `ableton-mind` plugin in `plugins/ableton-mind/` that
-starts the published npm MCP server with `npx -y ableton-mind@0.1.1`.
+starts the published npm MCP server with `npx -y ableton-mind@0.1.2`.
 
 Validate the catalog before sharing:
 
@@ -112,7 +114,7 @@ Before submission, verify version sync:
 node -e "const p=require('./package.json'),s=require('./server.json'); console.log(p.version, p.mcpName, s.name, s.version, s.packages[0].version)"
 ```
 
-`0.1.1` is published as an active latest version in the official MCP Registry. Re-run `mcp-publisher validate` before publishing any future version.
+Publish to npm first, because the registry checks the npm package. Then run `mcp-publisher validate` and `mcp-publisher publish`.
 
 ## Smithery and Glama
 
@@ -166,28 +168,31 @@ Local build:
 
 ```bash
 docker build -t ableton-mind .
-docker run --rm -i --network host ableton-mind
 ```
 
 Release workflow tags for stable releases:
 
 ```text
-ghcr.io/pantani/ableton-mind:v0.1.1
+ghcr.io/pantani/ableton-mind:v0.1.2
 ghcr.io/pantani/ableton-mind:latest
 ```
 
 Prerelease tags keep only their exact version tag and do not move `latest`.
 
-### macOS / Linux
+### Connecting to Live
 
-`--network host` lets the container reach `127.0.0.1:9876` on Linux. On macOS Docker Desktop, `host.docker.internal` is usually more reliable:
+The container must read the bridge secret. Start Live once so `~/.ableton-mind/bridge.json` exists, then mount it. On macOS Docker Desktop:
 
 ```bash
 docker run --rm -i \
+  --user "$(id -u):$(id -g)" \
+  -v "$HOME/.ableton-mind/bridge.json:/bridge.json:ro" \
+  -e ABLETON_MIND_BRIDGE_CONFIG=/bridge.json \
   -e ABLETON_MIND_HOST=host.docker.internal \
-  -e ABLETON_MIND_PORT=9876 \
   ableton-mind
 ```
+
+On Linux, `--network host` lets the container reach `127.0.0.1:9876`, so use it instead of the `ABLETON_MIND_HOST` line. The `0.1.1` image has no authentication and does not need the mount.
 
 ### Windows
 
@@ -195,8 +200,10 @@ Docker Desktop networking varies by backend. Prefer WSL2 when possible:
 
 ```bash
 docker run --rm -i \
+  --user "$(id -u):$(id -g)" \
+  -v "$HOME/.ableton-mind/bridge.json:/bridge.json:ro" \
+  -e ABLETON_MIND_BRIDGE_CONFIG=/bridge.json \
   -e ABLETON_MIND_HOST=host.docker.internal \
-  -e ABLETON_MIND_PORT=9876 \
   ableton-mind
 ```
 
@@ -212,7 +219,7 @@ npm behavior:
 
 - prerelease tags containing `-` are skipped
 - stable tags publish only when `ABLETON_MIND_AUTO_NPM_PUBLISH=true` and `NPM_TOKEN` is configured
-- manual npm publish remains the default for `0.1.1`
+- manual npm publish remains the default
 
 Required GitHub Actions secrets/variables:
 

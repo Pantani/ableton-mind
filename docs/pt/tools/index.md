@@ -1,46 +1,124 @@
-# Tools — 21 domínios LOM
+# Tools
 
-`ableton-mind` planeja **~180 tools** cobrindo os 21 domínios do Live Object Model. Cada tool é **idempotente**, **transacional**, **reversível**, **schema-aware**, e retorna `{ ok, verified, diff }`.
+A versão `0.1.2` tem **49 tools**. A meta é ficar entre 60 e 80 tools consolidadas; veja no [roadmap](../roadmap) o que falta.
 
-> Spec completa: [PLAN.md §4](https://github.com/Pantani/ableton-mind/blob/main/PLAN.md).
+⛨ marca as tools com [detecção de conflito e retry seguro](#deteccao-de-conflito-e-retry-seguro).
 
-## Domínios
+## Referência
 
-| # | Domínio | Cobertura | Exemplo |
-|---|---|---|---|
-| 1 | `transport` | play, stop, tempo, metronome, loop, position | `play`, `set_tempo` |
-| 2 | `track` | criar, deletar, renomear, mover, group, freeze | `track_list`, `track_create` |
-| 3 | `clip` | MIDI/audio, notes, warp, loop, quantize | `create_midi_clip` |
-| 4 | `scene` | criar, capturar, disparar, color | `scene_fire` |
-| 5 | `device` | inserir, remover, mover, preset, params | `device_set_param` |
-| 6 | `rack` | macro mapping, chains, zones | `rack_set_macro` |
-| 7 | `automation` | envelopes, breakpoints, modos | `automation_write` |
-| 8 | `modulation` | LFOs, MaxForLive modulators | `modulation_route` |
-| 9 | `browser` | navegar packs, drag-in samples/presets | `browser_load` |
-| 10 | `arrangement` | inserir, duplicar, time selection, render | `arrangement_insert_clip` |
-| 11 | `recording` | arm, count-in, overdub, take lanes | `recording_arm` |
-| 12 | `mixer` | volume, pan, sends, EQ8, comp | `mixer_set_volume` |
-| 13 | `view` | selecionar track/clip/device, follow, detail | `view_select_clip` |
-| 14 | `session` | clip slots, follow actions, legato | `session_trigger` |
-| 15 | `groove` | groove pool, apply, commit | `groove_apply` |
-| 16 | `midi` | input/output map, channels, CC | `midi_route` |
-| 17 | `push` | pad, button, mode, color (1/2/3) | `push_set_pad` |
-| 18 | `introspection` | song state, snapshots, diffs | `state_snapshot` |
-| 19 | `tuning` | scales, tuning systems, microtonal | `tuning_apply` |
-| 20 | `cue` | cue points, locators, tempo events | `cue_add` |
-| 21 | `live_set` | save, load, new, metadata | `live_set_info` |
+### `core`
 
-## Cobertura atual (Cycle 24)
+| Tool | O que faz |
+|---|---|
+| `play` | Inicia a reprodução |
+| `stop` | Para a reprodução |
+| `set_tempo` | Ajusta o tempo ⛨ |
+| `track_list` | Lista todas as tracks |
+| `track_get_info` | Inspeciona uma track |
+| `track_create` | Cria uma track MIDI ou de áudio |
+| `track_upsert` | Acha uma track pelo nome ou cria |
+| `track_set_name` | Renomeia uma track ⛨ |
+| `track_set_volume` | Ajusta o volume da track ⛨ |
+| `create_midi_clip` | Cria um clip MIDI vazio |
+| `clip_add_notes` | Adiciona notas a um clip ⛨ |
+| `clip_fire` | Dispara um clip |
+| `clip_stop` | Para um clip |
+| `clip_set_name` | Renomeia um clip ⛨ |
+| `clip_set_loop` | Ajusta o loop do clip ⛨ |
+| `clip_set_envelope` | Substitui um envelope de clip |
+| `scene_fire` | Dispara uma scene |
+| `session_get_info` | Lê tempo, escala e contagem de tracks |
+| `session_link_status` | Lê o status do Ableton Link |
+| `session_snapshot` | Captura o estado da sessão |
+| `session_diff` | Compara com um snapshot anterior |
+| `render_preview` | Preview da sessão. O bounce de áudio não está implementado |
+| `browser_get_categories` | Lista categorias do browser |
+| `browser_load_item` | Carrega um item do browser em uma track |
+| `device_get_parameters` | Lista parâmetros do device, com unidades da knowledge base |
+| `device_set_parameter` | Ajusta um parâmetro por nome ou índice ⛨ |
+| `device_inspect_patcher` | Inspeciona um device Max for Live |
+| `device_inspect_plugin` | Inspeciona um plug-in VST/AU |
 
-**36 tools MCP** implementadas, incluindo transport, session, track, clip, device, browser, scene, automation, preview, recipe, push, prompts, resources e discovery read-only da Phase 8. A meta continua sendo ~180 tools nos 21 dominios LOM.
+### `arrange`
 
-## Como uma tool é declarada
+| Tool | O que faz |
+|---|---|
+| `arrangement_add_automation_point` | Adiciona um ponto de automação no arranjo |
 
-Cada tool tem:
+### `create`
 
-- **Zod schema** de input/output.
-- **Verify step** — re-lê o LOM e diffa.
-- **Undo step** — `Song.begin_undo_step()` / `end_undo_step()`.
-- **Knowledge ref** — quando age sobre device, valida params via `src/knowledge/devices/`.
+| Tool | O que faz |
+|---|---|
+| `list_recipes` | Lista as recipes embutidas |
+| `apply_recipe` | Executa uma recipe |
+| `gen_euclid` | Ritmo euclidiano |
+| `gen_progression` | Progressão de acordes por tom e gênero ou numerais romanos |
+| `gen_voiceled_melody` | Melodia que segue uma progressão |
+| `gen_walking_bass` | Walking bass sobre uma progressão |
+| `transform_notes` | Transpõe, inverte, reverte, estica, ajusta à escala ou humaniza |
+| `clip_write_notation` | Escreve notas a partir de texto compacto |
+| `clip_read_notation` | Lê um clip como texto compacto |
 
-Detalhes de design em [Arquitetura](../architecture).
+### `offline`
+
+| Tool | O que faz |
+|---|---|
+| `offline_inspect_als` | Resume um set `.als` sem o Live |
+| `offline_inspect_adv` | Resume um preset `.adv` sem o Live |
+
+### `audio`
+
+| Tool | O que faz |
+|---|---|
+| `audio_analyze` | Loudness (LUFS) e picos de um `.wav` |
+| `audio_spectrogram` | Imagem de espectrograma de um `.wav` |
+
+### `perform`
+
+| Tool | O que faz |
+|---|---|
+| `push_set_pad_color` | Colore um pad do Push |
+| `push_set_button_led` | Ajusta o LED de um botão do Push |
+| `push_set_mode` | Troca o modo do Push |
+
+### `meta`
+
+| Tool | O que faz |
+|---|---|
+| `list_prompts` | Lista os prompts MCP |
+| `list_resources` | Lista os resources MCP |
+| `job_status` | Consulta um job em segundo plano |
+| `job_cancel` | Cancela um job em segundo plano |
+
+## Toolsets
+
+Cada tool pertence a um toolset. Por padrão, todos carregam. Uma lista menor ajuda alguns modelos a escolher a tool certa, então dá para selecionar um subconjunto:
+
+```bash
+ABLETON_MIND_TOOLSETS=core,create node dist/index.js
+```
+
+`meta` sempre carrega. Nomes desconhecidos são ignorados com um aviso. `mix`, `racks`, `modulation` e `midimap` estão reservados para tools planejadas e hoje estão vazios.
+
+## Detecção de conflito e retry seguro
+
+As tools marcadas com ⛨ aceitam dois argumentos opcionais:
+
+- `expectedRev`: o valor `rev` de uma leitura anterior. Se aquela parte do set mudou nesse meio tempo, a escrita é recusada com `STATE_CONFLICT` e nada é aplicado. Leia de novo e então decida.
+- `operationId`: qualquer string única. Repetir a mesma chamada com o mesmo ID devolve o primeiro resultado com `replayed: true`, em vez de aplicar duas vezes. Reusar o ID com argumentos diferentes é recusado.
+
+Sem os dois, as tools funcionam como antes. A bridge guarda os últimos 256 IDs e os esquece ao reiniciar.
+
+Os resultados também trazem `undo_excluded`: as propriedades daquela escrita que o undo do Live não consegue reverter, como o nome da track.
+
+## Notação de clip
+
+`clip_write_notation` e `clip_read_notation` usam um texto compacto no lugar de listas de notas em JSON:
+
+```text
+1|1 C3 1/4 v100; 1|3 E3; 2|1 G3 1/2
+```
+
+Cada nota é `compasso|tempo`, altura e, opcionalmente, duração e velocity. `C3` é a nota MIDI 60, e um `x` no final deixa a nota mutada. Durações são frações de uma semibreve, então `1/4` é um tempo em 4/4. Sem elas, a nota dura uma semínima com velocity 100.
+
+Geradores e notação **adicionam** notas ao clip. Rodar duas vezes duplica as notas.

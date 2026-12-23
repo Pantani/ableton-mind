@@ -26,6 +26,10 @@ ableton-mind chat --creative   # standard + recipes/browser load
 ableton-mind chat --read-only  # trava a UI em modo safe
 ```
 
+O copilot usa um subconjunto próprio de tools. Geradores, notação de clip e as tools offline e de áudio ainda não estão nele.
+
+Os tiers limitam só o modelo local. Para limitar todos os clientes, use `read_only` na [configuração da bridge](../architecture#_5-seguranca).
+
 ## Prompts headless
 
 Use `ask` para scripts ou checagens rápidas:
@@ -58,6 +62,6 @@ Flags `--model`, `--base-url`, `--port`, `--no-ollama` e `--no-open` sobrescreve
 
 ## Comportamento da bridge
 
-A UI local consegue abrir mesmo com o Ableton Live fechado. Orientações estáticas ainda funcionam, mas tools que precisam do Live retornam erro de bridge offline até o Remote Script AbletonMind estar ativo.
+A UI local consegue abrir mesmo com o Ableton Live fechado. Orientações estáticas ainda funcionam, mas tools que precisam do Live retornam erro de bridge offline até o Remote Script AbletonMind estar ativo. A bridge reconecta sob demanda: com o Live aberto, a próxima chamada conecta sem reiniciar o `chat`.
 
 O servidor do browser escuta apenas em loopback e rejeita Host/Origin que não sejam locais.
