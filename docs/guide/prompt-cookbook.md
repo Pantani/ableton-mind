@@ -10,6 +10,8 @@ Use this shape:
 
 Ask for verification every time a prompt mutates the set. That is the main difference between a useful Live assistant and a text generator.
 
+Some prompts below ask for more than the tools can do today, such as duplicating tracks, muting, or adding locators. The assistant should tell you which parts it could not do. The [roadmap](../roadmap#status-by-area) lists what works.
+
 ## Recipe starters
 
 These start from embedded JSON recipes, then ask for a creative pass.
@@ -73,6 +75,24 @@ Good for controlled destructive sound design because it leaves an audit trail.
 > "Make a vocal-chop instrument from a Simpler-style track. Keep the prompt non-destructive: duplicate or create a new track before editing, then verify the original track was not changed."
 
 Use this shape when source material matters.
+
+## Generated parts
+
+These need `0.1.2` or later.
+
+> "Create a MIDI track named `Perc` with an empty 4-beat clip. Generate a Euclidean rhythm with 16 steps and 5 pulses on it, then read the clip back as notation."
+
+> "In A minor, generate a lo-fi progression on one track and a walking bass over the same progression on another. Use empty clips and verify the note counts."
+
+> "Read the melody clip on track 2, transpose it up 5 semitones, and write the result to the next empty slot. Leave the original alone."
+
+## Check files without opening Live
+
+These also need `0.1.2` or later.
+
+> "Summarize `~/Music/my-set.als`: tempo, tracks, devices and clip counts."
+
+> "Analyze `~/Music/bounce.wav`. Report integrated loudness and true peak, show me the spectrogram, and point out anything that looks unbalanced."
 
 ## Arrangement and automation
 

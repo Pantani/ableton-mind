@@ -25,9 +25,9 @@ Most AI music workflows stop at advice. `ableton-mind` is designed around three 
 
 ## Current status
 
-The code has passed a real Ableton Live 12.4.1 smoke test for core transport/session/track operations, and the `0.1.1` package validation gates are green. npm, GitHub Release `.mcpb` and MCP Registry channels are published. Glama has a listing, but its hosted release is published through a separate Glama admin flow; use source install when you need to develop or validate local changes.
+ableton-mind is alpha. It can create and inspect tracks, MIDI clips, devices and automation, but it cannot yet delete things, edit racks or render audio. The [roadmap](../roadmap) lists what works and what is missing.
 
-Phase 8 slice 1 delivers read-only Max for Live/plug-in introspection and Link/remote status discovery. It does not mean broad M4L control, VST3 sidecars, remote DAW integration or mobile companion support are available yet.
+The current version is `0.1.2`, available through npm, GitHub Releases (`.mcpb`) and other channels listed in [Distribution](../distribution).
 
 ## Next steps
 

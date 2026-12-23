@@ -4,11 +4,10 @@ JSON estático embarcado no pacote. Objetivo: **o LLM nunca chuta nome, range, d
 
 ## O que está indexado
 
-- **55+ devices nativos** do Live 12 — instruments, effects, MIDI effects.
-- **Packs** — Core Library + packs comerciais relevantes.
-- **Scales** — escalas musicais com notas e modos.
-- **Grooves** — groove pool indexado.
-- **MIDI standards** — General MIDI, Drum Kit Standard.
+- **55 devices nativos** do Live 12: instrumentos, efeitos de áudio e efeitos MIDI.
+- **Escalas** com seus intervalos.
+
+Packs, grooves, voicings de acordes e padrões MIDI estão [planejados](../roadmap).
 
 > Spec: [PLAN.md §5](https://github.com/Pantani/ableton-mind/blob/main/PLAN.md).
 
@@ -16,38 +15,26 @@ JSON estático embarcado no pacote. Objetivo: **o LLM nunca chuta nome, range, d
 
 ```jsonc
 {
-  "id": "wavetable",
+  "id": "ableton.wavetable",
   "name": "Wavetable",
   "category": "instrument",
-  "vendor": "ableton",
-  "params": [
-    {
-      "name": "Osc 1 Position",
-      "index": 0,
-      "min": 0.0,
-      "max": 1.0,
-      "default": 0.0,
-      "unit": "norm",
-      "quantized": false
-    }
-    // ...
+  "parameters": [
+    { "index": 0, "name": "Osc 1 Position", "min": 0, "max": 100, "default": 0, "unit": "%" }
   ]
 }
 ```
 
-Quando você diz "abre o Wavetable e seta Osc 1 Position pra 0.5", o servidor:
+## Como é usada
 
-1. Resolve `Wavetable` no schema.
-2. Mapeia `"Osc 1 Position"` → index 0.
-3. Valida `0.5 ∈ [0.0, 1.0]`.
-4. Chama o handler com `(device_id, index, value)`.
-5. Re-lê e diffa.
+`device_get_parameters` lê o device no Live e acrescenta unidade e descrição do schema correspondente. `device_set_parameter` acha o parâmetro pelo nome no device real, ajusta e lê de volta.
+
+O range informado pelo Live sempre vale. O schema descreve o que aparece no device, como 0–100 %, mas o Live pode expor o mesmo parâmetro como 0–1. Use valores no range que `device_get_parameters` devolveu.
 
 ## Extração
 
 Pipeline em `scripts/extract-device-schemas.mjs` combina:
 
-- Introspecção via bridge (`device_get_params`).
+- Introspecção via bridge (`device_get_parameters`).
 - Parsing de `Default.adv`.
 - Curadoria manual.
 

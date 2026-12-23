@@ -6,7 +6,7 @@ Ableton Mind marketplace.
 It starts the published npm package with:
 
 ```bash
-npx -y ableton-mind@0.1.1
+npx -y ableton-mind@0.1.2
 ```
 
 The npm server defaults to `127.0.0.1:9876` and `info` logging. Set

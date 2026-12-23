@@ -42,11 +42,6 @@ Cada param é override-friendly: usuário troca `bpm`, `key`, `swing`, `kit_pack
 
 ## Lint
 
-`scripts/qa/recipe-lint.mjs` valida:
-
-- Tools referenciadas existem.
-- `ref:` aponta para recipe real.
-- URIs de knowledge resolvem.
-- Variables têm default + range.
+`npm run validate:recipes` valida as recipes embutidas contra o schema.
 
 Spec completa: [PLAN.md §6](https://github.com/Pantani/ableton-mind/blob/main/PLAN.md).

@@ -4,14 +4,14 @@
     "name": "Pantani"
   },
   "description": "Claude Code plugin marketplace for Ableton Mind.",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "plugins": [
     {
       "name": "ableton-mind",
       "displayName": "Ableton Mind",
       "source": "./plugins/ableton-mind",
       "description": "Control Ableton Live from Claude Code through the Ableton Mind MCP server.",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "author": {
         "name": "Pantani"
       },

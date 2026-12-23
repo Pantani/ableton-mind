@@ -10,6 +10,8 @@ Use este formato:
 
 Peca verificacao sempre que o prompt alterar o set. Essa e a diferenca principal entre um assistente util dentro do Live e um gerador de texto.
 
+Alguns prompts abaixo pedem mais do que as tools fazem hoje, como duplicar tracks, mutar ou criar locators. O assistente deve dizer quais partes não conseguiu fazer. O [roadmap](../roadmap#status-por-area) mostra o que funciona.
+
 ## Recipe starters
 
 Estes prompts partem de recipes JSON embutidas e depois pedem uma camada criativa.
@@ -73,6 +75,24 @@ Bom para sound design controlado porque deixa trilha de auditoria.
 > "Crie um instrumento de vocal chop em uma track estilo Simpler. Mantenha nao-destrutivo: duplique ou crie uma nova track antes de editar, depois verifique que a original nao mudou."
 
 Use esse formato quando o material fonte importa.
+
+## Partes geradas
+
+Estes exigem a `0.1.2` ou mais nova.
+
+> "Crie uma track MIDI chamada `Perc` com um clip vazio de 4 tempos. Gere um ritmo euclidiano com 16 steps e 5 pulses nele e leia o clip de volta como notação."
+
+> "Em lá menor, gere uma progressão lo-fi em uma track e um walking bass sobre a mesma progressão em outra. Use clips vazios e verifique a contagem de notas."
+
+> "Leia o clip de melodia da track 2, transponha 5 semitons para cima e escreva o resultado no próximo slot vazio. Não mexa no original."
+
+## Analise arquivos sem abrir o Live
+
+Estes também exigem a `0.1.2` ou mais nova.
+
+> "Resuma `~/Music/meu-set.als`: tempo, tracks, devices e quantidade de clips."
+
+> "Analise `~/Music/bounce.wav`. Informe loudness integrado e true peak, mostre o espectrograma e aponte o que parecer desequilibrado."
 
 ## Arranjo e automacao
 

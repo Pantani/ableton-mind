@@ -23,7 +23,7 @@ const enSidebar = [
     text: "For developers",
     items: [
       { text: "Architecture", link: "/architecture" },
-      { text: "Tools (21 LOM domains)", link: "/tools/" },
+      { text: "Tools", link: "/tools/" },
       { text: "Knowledge base", link: "/knowledge/" },
       { text: "Recipes", link: "/recipes/" },
       { text: "Distribution", link: "/distribution" },
@@ -32,7 +32,10 @@ const enSidebar = [
   },
   {
     text: "Operations",
-    items: [{ text: "Changelog", link: "/changelog" }],
+    items: [
+      { text: "Roadmap", link: "/roadmap" },
+      { text: "Changelog", link: "/changelog" },
+    ],
   },
 ];
 
@@ -59,7 +62,7 @@ const ptSidebar = [
     text: "Para devs",
     items: [
       { text: "Architecture", link: "/pt/architecture" },
-      { text: "Tools (21 LOM domains)", link: "/pt/tools/" },
+      { text: "Tools", link: "/pt/tools/" },
       { text: "Knowledge base", link: "/pt/knowledge/" },
       { text: "Recipes", link: "/pt/recipes/" },
       { text: "Distribution", link: "/pt/distribution" },
@@ -68,14 +71,17 @@ const ptSidebar = [
   },
   {
     text: "Operacao",
-    items: [{ text: "Changelog", link: "/pt/changelog" }],
+    items: [
+      { text: "Roadmap", link: "/pt/roadmap" },
+      { text: "Changelog", link: "/pt/changelog" },
+    ],
   },
 ];
 
 export default defineConfig({
   title: "ableton-mind",
   description:
-    "Definitive MCP server for Ableton Live — full LOM coverage, embedded knowledge base, music recipes.",
+    "MCP server for Ableton Live: typed Live tools, embedded device knowledge, music recipes and generators.",
   base: "/ableton-mind/",
   cleanUrls: true,
   lastUpdated: true,
@@ -91,7 +97,7 @@ export default defineConfig({
       {
         property: "og:description",
         content:
-          "MCP server for Ableton Live with full LOM coverage, embedded knowledge base and music recipes.",
+          "MCP server for Ableton Live: typed Live tools, embedded device knowledge, music recipes and generators.",
       },
     ],
     ["meta", { property: "og:url", content: "https://pantani.github.io/ableton-mind/" }],
@@ -139,6 +145,7 @@ export default defineConfig({
           { text: "Developers", link: "/architecture" },
           { text: "Tools", link: "/tools/" },
           { text: "Distribution", link: "/distribution" },
+          { text: "Roadmap", link: "/roadmap" },
           { text: "Changelog", link: "/changelog" },
         ],
         sidebar: enSidebar,
@@ -157,6 +164,7 @@ export default defineConfig({
           { text: "Devs", link: "/pt/architecture" },
           { text: "Tools", link: "/pt/tools/" },
           { text: "Distribution", link: "/pt/distribution" },
+          { text: "Roadmap", link: "/pt/roadmap" },
           { text: "Changelog", link: "/pt/changelog" },
         ],
         sidebar: ptSidebar,

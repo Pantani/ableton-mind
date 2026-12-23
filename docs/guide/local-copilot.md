@@ -26,6 +26,10 @@ ableton-mind chat --creative   # standard + recipes/browser load
 ableton-mind chat --read-only  # lock the browser UI to safe mode
 ```
 
+The copilot uses its own curated subset of tools. Generators, clip notation, offline and audio tools are not in it yet.
+
+Tiers limit the local model only. To limit every client, use `read_only` in the [bridge config](../architecture#_5-safety).
+
 ## Headless prompts
 
 Use `ask` for scripts or quick checks:

@@ -1,6 +1,10 @@
 # Instalação
 
-Os caminhos mais rapidos agora sao **npm global**, o `.mcpb` da GitHub Release ou o marketplace de plugin do Claude Code. Use instalacao via source para desenvolver o repo ou testar mudancas locais.
+Os caminhos mais rapidos agora sao **npm global**, o `.mcpb` da GitHub Release ou o marketplace de plugin do Claude Code. Use a instalação via source para desenvolver ou testar mudanças locais.
+
+::: warning Mantenha as duas metades na mesma versão
+O servidor e o Remote Script precisam vir da mesma instalação. `0.1.1` e `0.1.2` não conseguem se conectar entre si.
+:::
 
 ## 1. Instalacao via source
 
@@ -35,7 +39,7 @@ Use o path absoluto da sua maquina.
 
 ## 3. Claude Desktop `.mcpb`
 
-Baixe `ableton-mind-0.1.1.mcpb` na [GitHub Release v0.1.1](https://github.com/Pantani/ableton-mind/releases/tag/v0.1.1) e arraste para o Claude Desktop.
+Baixe `ableton-mind-0.1.2.mcpb` na [GitHub Release v0.1.2](https://github.com/Pantani/ableton-mind/releases/tag/v0.1.2) e arraste para o Claude Desktop.
 
 O repo tambem consegue montar bundle local:
 
@@ -52,7 +56,7 @@ claude plugin marketplace add Pantani/ableton-mind
 claude plugin install ableton-mind@ableton-mind
 ```
 
-O plugin inicia `npx -y ableton-mind@0.1.1`. Instale e ative o Remote Script no Live antes de usar as tools MCP.
+O plugin inicia `npx -y ableton-mind@0.1.2`. Instale e ative o Remote Script no Live antes de usar as tools MCP.
 
 ## 5. npm global
 
@@ -62,7 +66,7 @@ ableton-mind
 ableton-mind-doctor
 ```
 
-Estado atual do registry: `ableton-mind@0.1.1` esta publicado no npm.
+Estado atual do registry: `ableton-mind@0.1.2` é a versão atual.
 
 ## 6. Docker
 
@@ -70,22 +74,36 @@ Build local:
 
 ```bash
 docker build -t ableton-mind .
-docker run --rm -i --network host ableton-mind
 ```
 
-No macOS/Windows com Docker Desktop, talvez seja necessario usar `host.docker.internal` como host da bridge:
+O container precisa do segredo da bridge: abra o Live uma vez e depois monte o arquivo de configuração. No macOS e no Windows, o Docker Desktop acessa o Live por `host.docker.internal`:
 
 ```bash
-docker run --rm -it \
+docker run --rm -i \
+  --user "$(id -u):$(id -g)" \
+  -v "$HOME/.ableton-mind/bridge.json:/bridge.json:ro" \
+  -e ABLETON_MIND_BRIDGE_CONFIG=/bridge.json \
   -e ABLETON_MIND_HOST=host.docker.internal \
   ableton-mind
 ```
 
-Util para CI e sandboxes; para uso interativo no desktop, source ou `.mcpb` tendem a ser mais simples.
+No Linux, troque a linha `ABLETON_MIND_HOST` por `--network host`. Para uso interativo no desktop, source ou `.mcpb` tendem a ser mais simples.
 
 ## 7. Smithery
 
 `smithery.yaml` existe para o caminho de listagem. A indexacao hospedada da Smithery pode atrasar em relacao ao metadata do repo.
+
+## Atualização {#upgrading}
+
+Atualize o servidor e o Remote Script juntos:
+
+1. Atualize o servidor (`git pull && npm ci && npm run build`, ou o pacote npm).
+2. Reinstale o Remote Script. A instalação via source usa symlink, então ele já está atualizado. Se for uma cópia, rode `node scripts/install-remote-script.mjs --copy --force`, ou `ableton-mind-install-remote-script --copy --force` com npm.
+3. Reinicie o Live.
+
+Setups sem versão fixa, como `npx -y ableton-mind`, atualizam o servidor sozinhos. Se as tools pararem de funcionar depois disso, foi o Remote Script que ficou para trás.
+
+Passar da `0.1.1` para a `0.1.2` também liga a autenticação da bridge. O Live cria `~/.ableton-mind/bridge.json` na próxima vez que abrir e o servidor lê o arquivo sozinho, então não há nada para configurar. Veja em [Segurança](../architecture#_5-seguranca) o modo somente leitura e as permissões.
 
 ## Detalhes completos
 
