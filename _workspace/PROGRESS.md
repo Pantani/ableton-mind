@@ -1,7 +1,22 @@
 # PROGRESS — ableton-mind
 
-**Status:** Cycle 24 delivered Phase 8 slice 1 as read-only discovery. Package metadata and public docs are prepared for `v0.1.1`; the previous `v0.1.0` release-closure artifacts remain as historical evidence. TD-048 is closed; TD-030 remains blocked by missing Push hardware.
-**Last update:** 2026-06-11
+**Status:** Four competitor-analysis implementation cycles (A safety · B concurrency · C creative · D offline+preview) are built. Cycles A and B are merged to `main`; C and D are consolidated in PR #21 (base `main`), green, with two rounds of CodeRabbit review addressed. Surface grew to **49 MCP tools / 39 bridge methods / 574 tests**. The earlier `v0.1.1` release prep and Phase 8 state below remain as historical context; TD-030 (Push hardware) is still open.
+**Last update:** 2026-12-23
+
+## Competitor-analysis implementation cycles (Dec 2026)
+
+Driven by [competitive-analysis-2026-12.md](competitive-analysis-2026-12.md) and the revised [PLAN.md](../PLAN.md). One PR per theme; contracts in [contracts/](contracts/).
+
+| Cycle | Theme | PR | State |
+|---|---|---|---|
+| **A — Safety** | bridge auth gate, permission classes (read/transport/edit/files/delete), delete `_confirm_token`, audit log, `hello` capabilities + `read_only` | #19 | ✅ merged to `main` |
+| **B — Concurrency & integrity** | optimistic `expected_rev` (`STATE_CONFLICT`), idempotency keys w/ replay (`OPERATION_ID_REUSED`), `undo_excluded`, cooperative `jobs` (`job.status`/`job.cancel`) | #20 | ✅ merged to `main` |
+| **C — Creative** | generators (euclid, progression, voice-led melody, walking bass, transforms), compact `bar\|beat` clip notation, opt-in toolsets (`ABLETON_MIND_TOOLSETS`), `clip.get_notes` | #21 | 🔵 open (base `main`), green |
+| **D — Offline + preview** | offline `.als`/`.adv` inspection (no running Live), WAV LUFS (ITU-R BS.1770-4) + hand-rolled spectrogram PNG as MCP ImageContent | #22 → merged into #21 | 🔵 in #21 |
+
+Design invariants preserved: guards are **optional per call, enforced fail-closed when supplied**, so existing behavior is unchanged; `clip.get_notes` uses a strict extractor kept separate from the `clip_rev` fingerprint so Cycle B revision values stay stable. Note-write tools verify by before/after read-back (`{ ok, verified, diff }`). One runtime dep added: `fast-xml-parser` (offline parsing only).
+
+CodeRabbit on #21: round 1 (11 findings — music-theory correctness, fractional spans, notation precision, annotations, generation caps, source≠target, read-back verify, prompt/toolset gating) and round 2 (notation exponential/`1/3` round-trip, delta-based read-back) — all addressed, every thread resolved.
 
 ## Cycle 24 - Phase 8 long tail slice 1
 
@@ -66,27 +81,27 @@ Details in [qa/cycle-21-smoke-pass.md](qa/cycle-21-smoke-pass.md).
 
 ## MCP primitives — 3/3 ✅
 
-- **Tools**: 36 (33 previous + 3 Phase 8 read-only discovery tools)
-- **Prompts**: 5 (genre, mix, arrangement, sound design, vocal)
+- **Tools**: 49 (36 baseline + 2 jobs [B] + 7 generators/notation [C] + 4 offline/audio [D])
+- **Prompts**: 5 (genre, mix, arrangement, sound design, vocal) — now gated by the active toolset
 - **Resources**: 3 (session/state, knowledge/devices, recipes/index)
 
 ## Final metrics
 
 | Category | Value |
 |---|---|
-| MCP tools | **36** |
-| MCP prompts | **5** |
+| MCP tools | **49** (36 baseline + cycles A–D) |
+| MCP prompts | **5** (toolset-gated) |
 | MCP resources | **3** |
 | Devices in knowledge | **55** (110% PLAN §5) |
 | Embedded recipes | **14** (7/7 categories) |
-| JSON-RPC methods in bridge | **33** + 7 listener events |
-| Verify loop | **23/23 mutation/preview tools** + 3 read-only Phase 8 discovery tools |
-| Consolidated ADRs | **11** |
-| Cycles | **24** |
-| QA reports | **23** |
-| TS + Python tests | **~270 cases** + wire smoke + **real smoke PASS** |
-| TDs closed | **47** |
-| TDs open | **1** (TD-030 hardware) |
+| JSON-RPC methods in bridge | **39** + 7 listener events |
+| Toolsets | **opt-in** via `ABLETON_MIND_TOOLSETS` (unset ⇒ all) |
+| Verify loop | mutation/preview tools + generators/notation **verify by before/after read-back** |
+| Consolidated ADRs | **11** + 4 cycle contracts (`contracts/cycle-{a,b,c,d}-*.md`) |
+| Cycles | **24** + 4 competitor-analysis cycles (A–D) |
+| TS + Python tests | **574 cases** (363 TS + 211 bridge) + wire smoke + **real smoke PASS** |
+| Runtime deps | `@modelcontextprotocol/sdk`, `zod`, `fast-xml-parser` (offline parsing) |
+| TDs open | **1** (TD-030 Push hardware) |
 
 ## Phases — final
 
