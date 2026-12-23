@@ -8,7 +8,7 @@
  * missing file, happy path).
  */
 
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { closeSync, ftruncateSync, mkdtempSync, openSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -17,7 +17,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { inspectAdv } from "../src/offline/adv.js";
 import { inspectAls } from "../src/offline/als.js";
-import { OfflineInspectError } from "../src/offline/decode.js";
+import { MAX_DECOMPRESSED_BYTES, OfflineInspectError } from "../src/offline/decode.js";
 import { createToolContext } from "../src/server/context.js";
 import type { BridgeClient } from "../src/server/context.js";
 import {
@@ -154,6 +154,15 @@ describe("inspectAdv (pure)", () => {
     ]);
     expect(s.warnings).toEqual([]);
   });
+
+  it("does not report a preset wrapper as the device class", () => {
+    // An empty <GroupDevicePreset/> has no device-bearing node: the class must
+    // be undefined (with a warning), NOT the wrapper tag.
+    const xml = `<?xml version="1.0"?><Ableton><GroupDevicePreset/></Ableton>`;
+    const s = inspectAdv(gzipSync(Buffer.from(xml, "utf8")));
+    expect(s.device_class).toBeUndefined();
+    expect(s.warnings).toContain("could not determine device class");
+  });
 });
 
 describe("decode guards", () => {
@@ -188,6 +197,27 @@ describe("decode guards", () => {
     } catch (err) {
       expect(err).toBeInstanceOf(OfflineInspectError);
       expect((err as OfflineInspectError).code).toBe("too_large");
+    }
+  });
+
+  it("rejects malformed (non-XML) content with a typed parse error", () => {
+    try {
+      inspectAls(gzipSync(Buffer.from("not xml at all", "utf8")));
+      throw new Error("should have thrown");
+    } catch (err) {
+      expect(err).toBeInstanceOf(OfflineInspectError);
+      expect((err as OfflineInspectError).code).toBe("parse_failed");
+    }
+  });
+
+  it("rejects an unclosed document with a typed parse error", () => {
+    const unclosed = `<?xml version="1.0"?><Ableton><LiveSet>`;
+    try {
+      inspectAls(gzipSync(Buffer.from(unclosed, "utf8")));
+      throw new Error("should have thrown");
+    } catch (err) {
+      expect(err).toBeInstanceOf(OfflineInspectError);
+      expect((err as OfflineInspectError).code).toBe("parse_failed");
     }
   });
 });
@@ -247,5 +277,27 @@ describe("offline tools", () => {
     await expect(offlineInspectAlsTool.handler({ path: corruptAlsPath }, ctx())).rejects.toThrow(
       OfflineInspectError,
     );
+  });
+
+  it("rejects an oversized on-disk file before reading it into memory", async () => {
+    // Sparse file just over the on-disk cap: ftruncate is instant and consumes
+    // no real disk/memory. The handler must reject on stat, not after reading.
+    const bigPath = join(dir, "huge.als");
+    const fd = openSync(bigPath, "w");
+    try {
+      ftruncateSync(fd, MAX_DECOMPRESSED_BYTES + 1);
+    } finally {
+      closeSync(fd);
+    }
+    await expect(offlineInspectAlsTool.handler({ path: bigPath }, ctx())).rejects.toThrow(
+      OfflineInspectError,
+    );
+    try {
+      await offlineInspectAlsTool.handler({ path: bigPath }, ctx());
+      throw new Error("should have thrown");
+    } catch (err) {
+      expect(err).toBeInstanceOf(OfflineInspectError);
+      expect((err as OfflineInspectError).code).toBe("too_large");
+    }
   });
 });

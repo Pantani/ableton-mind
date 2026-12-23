@@ -73,8 +73,15 @@ function readTag(buf: Buffer, offset: number): string {
   return buf.toString("ascii", offset, offset + 4);
 }
 
-/** Locate a top-level chunk by its 4-char id, returning its data span. */
-function findChunk(buf: Buffer, id: string): { dataOffset: number; dataSize: number } | undefined {
+/**
+ * Locate a top-level chunk by its 4-char id. Returns the chunk's DECLARED
+ * payload size alongside how many bytes are actually present after the header,
+ * so callers can reject a truncated chunk instead of silently shortening it.
+ */
+function findChunk(
+  buf: Buffer,
+  id: string,
+): { dataOffset: number; declaredSize: number; availableSize: number } | undefined {
   // Chunks start after "RIFF"(4) + size(4) + "WAVE"(4) = offset 12.
   let offset = 12;
   const end = buf.length;
@@ -83,9 +90,7 @@ function findChunk(buf: Buffer, id: string): { dataOffset: number; dataSize: num
     const chunkSize = buf.readUInt32LE(offset + 4);
     const dataOffset = offset + 8;
     if (chunkId === id) {
-      // Clamp the reported size to what is actually present.
-      const dataSize = Math.min(chunkSize, end - dataOffset);
-      return { dataOffset, dataSize };
+      return { dataOffset, declaredSize: chunkSize, availableSize: end - dataOffset };
     }
     // Chunks are word-aligned: a chunk with an odd size is padded by one byte.
     const advance = chunkSize + (chunkSize % 2);
@@ -136,7 +141,12 @@ export function decodeWav(input: Buffer, limits: WavDecodeLimits = DEFAULT_WAV_L
   if (!fmtSpan) {
     throw new WavDecodeError("missing 'fmt ' chunk");
   }
-  const fmt = parseFmt(input, fmtSpan.dataOffset, fmtSpan.dataSize);
+  // parseFmt validates the minimum size; a short fmt chunk fails there.
+  const fmt = parseFmt(
+    input,
+    fmtSpan.dataOffset,
+    Math.min(fmtSpan.declaredSize, fmtSpan.availableSize),
+  );
 
   if (fmt.formatTag !== WAVE_FORMAT_PCM && fmt.formatTag !== WAVE_FORMAT_IEEE_FLOAT) {
     const tag = fmt.formatTag.toString(16);
@@ -164,23 +174,55 @@ export function decodeWav(input: Buffer, limits: WavDecodeLimits = DEFAULT_WAV_L
   }
 
   const bytesPerSample = fmt.bitsPerSample / 8;
-  const blockAlign = fmt.blockAlign > 0 ? fmt.blockAlign : bytesPerSample * fmt.channels;
+  const expectedBlockAlign = bytesPerSample * fmt.channels;
+  // A declared blockAlign that disagrees with channels × bytesPerSample is
+  // malformed: it would desync the per-frame stride from the payload and (with
+  // a too-small value) inflate the frame count into a huge allocation. A
+  // declared 0 is tolerated and recomputed, as some encoders omit it.
+  if (fmt.blockAlign > 0 && fmt.blockAlign !== expectedBlockAlign) {
+    throw new WavDecodeError(
+      `invalid blockAlign ${fmt.blockAlign}: expected channels(${fmt.channels}) × ` +
+        `bytesPerSample(${bytesPerSample}) = ${expectedBlockAlign}`,
+    );
+  }
+  const blockAlign = fmt.blockAlign > 0 ? fmt.blockAlign : expectedBlockAlign;
 
   const dataSpan = findChunk(input, "data");
   if (!dataSpan) {
     throw new WavDecodeError("missing 'data' chunk");
   }
-  if (dataSpan.dataSize > limits.maxDataBytes) {
+  // Reject a data chunk that declares more payload than the file actually
+  // holds — otherwise a truncated file would decode to a silently shortened
+  // recording and still report success. (A word-align pad byte past EOF is
+  // fine: it is not part of the declared payload.)
+  if (dataSpan.declaredSize > dataSpan.availableSize) {
     throw new WavDecodeError(
-      `PCM payload ${dataSpan.dataSize} bytes exceeds limit of ${limits.maxDataBytes} bytes`,
+      `data chunk declares ${dataSpan.declaredSize} bytes but only ${dataSpan.availableSize} are present (truncated file)`,
+    );
+  }
+  const dataSize = dataSpan.declaredSize;
+  if (dataSize > limits.maxDataBytes) {
+    throw new WavDecodeError(
+      `PCM payload ${dataSize} bytes exceeds limit of ${limits.maxDataBytes} bytes`,
     );
   }
 
-  const frames = Math.floor(dataSpan.dataSize / blockAlign);
+  const frames = Math.floor(dataSize / blockAlign);
   const duration = frames / fmt.sampleRate;
   if (duration > limits.maxDurationSec) {
     throw new WavDecodeError(
       `decoded duration ${duration.toFixed(1)}s exceeds limit of ${limits.maxDurationSec}s`,
+    );
+  }
+
+  // Validate the projected decoded allocation (one float per PCM sample across
+  // all channels) BEFORE allocating the sample arrays. The equivalent raw
+  // payload must fit the same cap that bounds the on-disk payload.
+  const totalSamples = frames * fmt.channels;
+  if (totalSamples * bytesPerSample > limits.maxDataBytes) {
+    throw new WavDecodeError(
+      `decoded sample data ${totalSamples * bytesPerSample} bytes exceeds limit of ` +
+        `${limits.maxDataBytes} bytes`,
     );
   }
 

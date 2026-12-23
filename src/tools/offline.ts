@@ -21,7 +21,7 @@ import { z } from "zod";
 
 import { type AdvSummary, inspectAdv } from "../offline/adv.js";
 import { type AlsSummary, inspectAls } from "../offline/als.js";
-import { OfflineInspectError } from "../offline/decode.js";
+import { MAX_DECOMPRESSED_BYTES, OfflineInspectError } from "../offline/decode.js";
 import { defineTool } from "../server/define-tool.js";
 
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true } as const;
@@ -91,6 +91,18 @@ function readForExt(rawPath: string, expectedExt: string): { abs: string; buf: B
   }
   if (!stat.isFile()) {
     throw new OfflineInspectError("parse_failed", `not a regular file: "${abs}"`);
+  }
+
+  // Bound the read via the file size (stat-and-cap) BEFORE loading the bytes, so
+  // a large regular file (e.g. a non-gzip blob renamed to .als) is rejected
+  // without reading it all into memory first. `.als`/`.adv` are gzip and cannot
+  // expand on decompression, so any on-disk file larger than the decompressed
+  // cap could never pass decode anyway — reuse that same limit here.
+  if (stat.size > MAX_DECOMPRESSED_BYTES) {
+    throw new OfflineInspectError(
+      "too_large",
+      `file "${abs}" is ${stat.size} bytes, exceeding the ${MAX_DECOMPRESSED_BYTES}-byte input limit`,
+    );
   }
 
   let buf: Buffer;

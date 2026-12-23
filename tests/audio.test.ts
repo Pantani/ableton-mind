@@ -10,8 +10,18 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { fft, isPowerOfTwo, rfftMagnitude } from "../src/audio/fft.js";
-import { type Biquad, analyzeLoudness, kWeightingCoefficients } from "../src/audio/lufs.js";
-import { dominantBin, renderSpectrogram, spectrogramMatrix } from "../src/audio/spectrogram.js";
+import {
+  type Biquad,
+  LoudnessError,
+  analyzeLoudness,
+  kWeightingCoefficients,
+} from "../src/audio/lufs.js";
+import {
+  MAX_FFT_SIZE,
+  dominantBin,
+  renderSpectrogram,
+  spectrogramMatrix,
+} from "../src/audio/spectrogram.js";
 import { WavDecodeError, decodeWav, toMono } from "../src/audio/wav.js";
 import { isToolResult } from "../src/server/define-tool.js";
 import { AUDIO_TOOLS, audioAnalyzeTool, audioSpectrogramTool } from "../src/tools/audio.js";
@@ -166,6 +176,24 @@ describe("decodeWav", () => {
       WavDecodeError,
     );
   });
+
+  it("rejects a data chunk that declares more bytes than are present (truncated)", () => {
+    const wav = encodeWav16([makeSine(100, 8000, 0.01, 0.5)], 8000);
+    // Inflate the declared data-chunk size (UInt32LE at offset 40) past EOF.
+    wav.writeUInt32LE(wav.readUInt32LE(40) + 1000, 40);
+    expect(() => decodeWav(wav)).toThrow(WavDecodeError);
+    expect(() => decodeWav(wav)).toThrow(/truncated/);
+  });
+
+  it("rejects a blockAlign that disagrees with channels × bytesPerSample", () => {
+    // Mono 16-bit file (blockAlign = 2), then patch the channel count to a huge
+    // value so blockAlign(2) !== channels(65535) × bytesPerSample(2). Without
+    // the guard this would project a ~12.5 GB sample allocation.
+    const wav = encodeWav16([makeSine(100, 8000, 0.01, 0.5)], 8000);
+    wav.writeUInt16LE(65535, 22); // fmt.channels
+    expect(() => decodeWav(wav)).toThrow(WavDecodeError);
+    expect(() => decodeWav(wav)).toThrow(/blockAlign/);
+  });
 });
 
 // ---- LUFS (BS.1770-4) -------------------------------------------------------
@@ -215,6 +243,25 @@ describe("analyzeLoudness", () => {
     expect(result.samplePeakDbfs).toBe(Number.NEGATIVE_INFINITY);
     expect(result.gatedBlockCount).toBe(0);
   });
+
+  it("rejects more than two channels (surround weighting unimplemented)", () => {
+    const mk = () => makeSine(1000, SR, 0.5, 0.1);
+    expect(() => analyzeLoudness({ sampleRate: SR, channels: [mk(), mk(), mk()] })).toThrow(
+      LoudnessError,
+    );
+    // Mono and stereo still work.
+    expect(() => analyzeLoudness({ sampleRate: SR, channels: [mk()] })).not.toThrow();
+    expect(() => analyzeLoudness({ sampleRate: SR, channels: [mk(), mk()] })).not.toThrow();
+  });
+
+  it("does not hang at a tiny sample rate (gating hop clamped to >= 1)", () => {
+    // sampleRate=4 → unclamped hop = round(0.1*4) = 0, which would make the
+    // gating loop never advance. The clamp keeps it finite.
+    const tiny = Float32Array.from([0.5, -0.5, 0.5, -0.5, 0.5, -0.5, 0.5, -0.5]);
+    const result = analyzeLoudness({ sampleRate: 4, channels: [tiny] });
+    expect(Number.isFinite(result.totalBlockCount)).toBe(true);
+    expect(result.totalBlockCount).toBeGreaterThan(0);
+  });
 });
 
 // ---- spectrogram + PNG ------------------------------------------------------
@@ -227,6 +274,28 @@ describe("spectrogram", () => {
     const freq = bin * matrix.binHz;
     expect(freq).toBeGreaterThan(1000 - matrix.binHz);
     expect(freq).toBeLessThan(1000 + matrix.binHz);
+  });
+
+  it("uses a positive integer default hop so fftSize=2 works without an explicit hop", () => {
+    const sig = Float32Array.from([1, -1, 1, -1, 1, -1, 1, -1]);
+    const matrix = spectrogramMatrix(sig, SR, { fftSize: 2 });
+    expect(matrix.hop).toBe(1); // floor(2/4)=0 would be invalid; clamped to 1
+    expect(matrix.fftSize).toBe(2);
+    expect(matrix.magnitudes.length).toBeGreaterThan(0);
+  });
+
+  it("rejects an oversized analysis request before allocating frames", () => {
+    // fftSize=16384, hop=1 over 1 s/48 kHz → ~31.6k frames × ~8k bins would
+    // allocate multiple GiB. The bound rejects it instead.
+    const oneSecond = new Float32Array(SR);
+    expect(() => spectrogramMatrix(oneSecond, SR, { fftSize: 16384, hop: 1 })).toThrow(
+      /analysis storage/,
+    );
+  });
+
+  it("rejects an fftSize beyond the maximum", () => {
+    const sig = new Float32Array(1024);
+    expect(() => spectrogramMatrix(sig, SR, { fftSize: MAX_FFT_SIZE * 2 })).toThrow(/max/);
   });
 
   it("encodes a valid PNG with the requested dimensions", () => {

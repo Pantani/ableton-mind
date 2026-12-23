@@ -15,6 +15,26 @@ import { deflateSync } from "node:zlib";
 
 import { fft } from "./fft.js";
 
+/**
+ * Upper bound on FFT size. 2^15 gives sub-1.5 Hz resolution at 48 kHz — ample
+ * for a preview — while keeping per-frame bin arrays bounded. Larger requests
+ * are rejected before any allocation.
+ */
+export const MAX_FFT_SIZE = 1 << 15; // 32768
+
+/**
+ * Ceiling on the Float64 analysis storage retained while rendering: the
+ * magnitude matrix (frames × bins) plus the dB columns (frames × height), at 8
+ * bytes each. A pathological fftSize/hop combination (e.g. fftSize=16384,
+ * hop=1 over a 1 s/48 kHz file) would otherwise allocate multiple GiB BEFORE
+ * the `maxWidth` pooling (which only bounds the OUTPUT image). We reject such a
+ * request up front instead. 1 GiB keeps a full-length (600 s) default-fftSize
+ * spectrogram working while blocking the multi-GiB cases.
+ */
+export const MAX_SPECTROGRAM_ANALYSIS_BYTES = 1024 * 1024 * 1024; // 1 GiB
+
+const BYTES_PER_F64 = 8;
+
 export interface SpectrogramOptions {
   /** FFT size (power of two). Default 1024. */
   fftSize?: number;
@@ -59,20 +79,41 @@ export function spectrogramMatrix(
   if (fftSize < 2 || (fftSize & (fftSize - 1)) !== 0) {
     throw new Error(`spectrogramMatrix: fftSize ${fftSize} must be a power of two >= 2`);
   }
-  const hop = opts.hop ?? fftSize / 4;
+  if (fftSize > MAX_FFT_SIZE) {
+    throw new Error(`spectrogramMatrix: fftSize ${fftSize} exceeds the max of ${MAX_FFT_SIZE}`);
+  }
+  // Default hop (fftSize/4) must stay a positive integer so that fftSize=2
+  // (→ 0.5) still yields a valid hop of 1.
+  const hop = opts.hop ?? Math.max(1, Math.floor(fftSize / 4));
   if (hop < 1) throw new Error(`spectrogramMatrix: hop ${hop} must be >= 1`);
 
   const bins = fftSize / 2 + 1;
   const binHz = sampleRate / fftSize;
-  const window = hannWindow(fftSize);
   const n = mono.length;
+
+  // Bound the retained analysis storage BEFORE allocating any frame. Compute
+  // the frame count arithmetically (mirrors the loop below) so an oversized
+  // request is rejected rather than allocated. The height dimension (fftSize/2)
+  // covers the dB columns renderSpectrogram retains in parallel.
+  const lastStart = Math.max(0, n - fftSize);
+  const frameCount = lastStart === 0 ? 1 : Math.floor(lastStart / hop) + 1;
+  const projectedBytes = frameCount * (bins + fftSize / 2) * BYTES_PER_F64;
+  if (projectedBytes > MAX_SPECTROGRAM_ANALYSIS_BYTES) {
+    throw new Error(
+      `spectrogramMatrix: projected analysis storage ${projectedBytes} bytes ` +
+        `(${frameCount} frames × ${fftSize} fftSize) exceeds the ` +
+        `${MAX_SPECTROGRAM_ANALYSIS_BYTES}-byte limit; use a larger hop or smaller fftSize`,
+    );
+  }
+
+  const window = hannWindow(fftSize);
 
   const magnitudes: Float64Array[] = [];
   const re = new Float64Array(fftSize);
   const im = new Float64Array(fftSize);
 
-  // Last frame start so the window still fits; always emit at least one frame.
-  const lastStart = Math.max(0, n - fftSize);
+  // `lastStart` (computed above) is the last frame start so the window still
+  // fits; always emit at least one frame.
   for (let start = 0; start <= lastStart; start += hop) {
     im.fill(0);
     for (let i = 0; i < fftSize; i++) {

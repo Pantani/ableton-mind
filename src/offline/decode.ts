@@ -15,7 +15,7 @@
 
 import { gunzipSync } from "node:zlib";
 
-import { XMLParser } from "fast-xml-parser";
+import { XMLParser, XMLValidator } from "fast-xml-parser";
 
 /** Hard cap on the DECOMPRESSED size, to defuse gzip/zip bombs. */
 export const MAX_DECOMPRESSED_BYTES = 64 * 1024 * 1024; // 64 MiB
@@ -80,8 +80,24 @@ export function decodeAbletonXml(buf: Buffer): XmlNode {
     throw new OfflineInspectError("parse_failed", `failed to gunzip: ${(err as Error).message}`);
   }
 
+  const text = xml.toString("utf8");
+
+  // `XMLParser.parse` does NOT validate: it returns `{}` for "not xml" and a
+  // partial object for an unclosed document, which would otherwise be accepted
+  // as a successful (but empty) parse. Validate well-formedness first so
+  // malformed/unclosed input surfaces as a typed parse error rather than a
+  // silent `ok:true, verified:true`.
+  const validation = XMLValidator.validate(text, { allowBooleanAttributes: true });
+  if (validation !== true) {
+    const { msg, line, col } = validation.err;
+    throw new OfflineInspectError(
+      "parse_failed",
+      `malformed XML: ${msg} (line ${line}, col ${col})`,
+    );
+  }
+
   try {
-    const parsed = parser.parse(xml.toString("utf8")) as unknown;
+    const parsed = parser.parse(text) as unknown;
     if (!parsed || typeof parsed !== "object") {
       throw new OfflineInspectError("parse_failed", "XML did not parse to an object");
     }

@@ -33,6 +33,22 @@
 /** Loudness reported below the measurement floor (silence / fully gated). */
 export const LUFS_SILENCE = Number.NEGATIVE_INFINITY;
 
+/** Typed error for inputs loudness analysis cannot (yet) handle. */
+export class LoudnessError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "LoudnessError";
+  }
+}
+
+/**
+ * Maximum channel count for BS.1770 loudness. The channel-weighted sum here
+ * assumes mono/stereo (all weights 1.0); surround weighting (Ls/Rs = 1.41, LFE
+ * excluded) is not implemented, so >2 channels are rejected rather than scored
+ * with the wrong summation.
+ */
+const MAX_LOUDNESS_CHANNELS = 2;
+
 /** Absolute gate threshold (LUFS). */
 const ABSOLUTE_GATE_LUFS = -70;
 /** Relative gate offset (LU) below the absolute-gated loudness. */
@@ -260,16 +276,24 @@ export interface AnalyzeLoudnessInput {
 export function analyzeLoudness(input: AnalyzeLoudnessInput): LoudnessResult {
   const { sampleRate, channels } = input;
   if (channels.length === 0) {
-    throw new Error("analyzeLoudness: no channels");
+    throw new LoudnessError("analyzeLoudness: no channels");
+  }
+  if (channels.length > MAX_LOUDNESS_CHANNELS) {
+    throw new LoudnessError(
+      `analyzeLoudness: ${channels.length} channels unsupported; ` +
+        `only mono/stereo (<= ${MAX_LOUDNESS_CHANNELS}) are channel-weighted correctly`,
+    );
   }
 
   // K-weight every channel.
   const weighted = channels.map((ch) => kWeight(ch, sampleRate));
   const frames = weighted[0]?.length ?? 0;
 
-  // 400 ms blocks, 75 % overlap → 100 ms hop.
-  const blockLen = Math.round(0.4 * sampleRate);
-  const hop = Math.round(0.1 * sampleRate);
+  // 400 ms blocks, 75 % overlap → 100 ms hop. Clamp both to >= 1 sample: at a
+  // tiny sample rate `Math.round(0.1 * sampleRate)` can be 0, which would make
+  // the gating loop never advance (infinite loop).
+  const blockLen = Math.max(1, Math.round(0.4 * sampleRate));
+  const hop = Math.max(1, Math.round(0.1 * sampleRate));
 
   const blockPowers: number[][] = [];
   const blockLoudnessValues: number[] = [];

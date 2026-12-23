@@ -27,15 +27,36 @@ function isObj(x: unknown): x is XmlNode {
 }
 
 /**
+ * Preset/container wrapper tags that are NOT device classes. Live nests a
+ * device under one or more of these (`<GroupDevicePreset>`, `<Device>`, …);
+ * returning a wrapper as the device class would be wrong and would suppress the
+ * "could not determine device class" warning.
+ */
+const PRESET_WRAPPER_TAGS = new Set([
+  "GroupDevicePreset",
+  "AbletonDevicePreset",
+  "Device",
+  "DevicePresets",
+  "BranchPresets",
+  "BranchDevicePreset",
+]);
+
+/**
  * The device class is the XML tag directly under the preset's `Device`
- * wrapper (e.g. `Eq8`, `Compressor2`, `PluginDevice`). Fall back to the first
- * non-attribute child of the preset root.
+ * wrapper (e.g. `Eq8`, `Compressor2`, `PluginDevice`). We first resolve the
+ * device-bearing node (`Device` when present, else the preset root), then
+ * return its first non-attribute child that is an actual device — skipping the
+ * known preset-wrapper tags. If none is found (e.g. an empty
+ * `<GroupDevicePreset/>`), return `undefined` so the caller reports the
+ * limitation rather than reporting the wrapper as the class.
  */
 function readDeviceClass(root: XmlNode): string | undefined {
   const deviceWrapper = findFirst(root, "Device");
   const candidate = deviceWrapper ?? root;
   for (const key of Object.keys(candidate)) {
-    if (!key.startsWith("@_")) return key;
+    if (key.startsWith("@_")) continue;
+    if (PRESET_WRAPPER_TAGS.has(key)) continue;
+    return key;
   }
   return undefined;
 }
