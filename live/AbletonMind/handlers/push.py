@@ -78,6 +78,7 @@ def _send_sysex(ctrl, payload: bytes) -> None:
 @register("push.set_pad_color")
 class PushSetPadColorHandler(Handler):
     INPUT = PushSetPadColorInput
+    PERMISSION = "edit"
 
     def execute(self, params: PushSetPadColorInput) -> dict:
         if not _has_push(self.ctrl):
@@ -106,6 +107,7 @@ class PushSetPadColorHandler(Handler):
 @register("push.set_button_led")
 class PushSetButtonLedHandler(Handler):
     INPUT = PushSetButtonLedInput
+    PERMISSION = "edit"
 
     def execute(self, params: PushSetButtonLedInput) -> dict:
         if not _has_push(self.ctrl):
@@ -146,6 +148,7 @@ class PushSetButtonLedHandler(Handler):
 @register("push.set_mode")
 class PushSetModeHandler(Handler):
     INPUT = PushSetModeInput
+    PERMISSION = "edit"
 
     def execute(self, params: PushSetModeInput) -> dict:
         if not _has_push(self.ctrl):

@@ -33,6 +33,7 @@ export const sessionLinkStatusTool = defineTool({
     "Read-only Ableton Link and external sync status discovery. Use before sync-sensitive playback or collaboration workflows. Returns available=false with nullable status fields and a reason when the Live runtime does not expose Link state.",
   input: inputSchema,
   output: outputSchema,
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   handler: async (_input, ctx) => {
     const raw = await ctx.bridge.call("session.link_status", {});
     const parsed = linkStatusBridgeResult.parse(raw);

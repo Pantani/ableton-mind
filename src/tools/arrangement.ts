@@ -46,6 +46,7 @@ export const arrangementAddAutomationPointTool = defineTool({
     "Add one automation point in the Arrangement view for a mixer or device parameter path. Use for incremental arrangement automation edits. NOT idempotent: repeated calls add more points; returns the written time/value/curve after the bridge accepts it.",
   input: inputSchema,
   output: outputSchema,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
   handler: async (input, ctx) => {
     const locator = parseParameterLocator(input.parameter_path);
     const raw = await ctx.bridge.call("arrangement.add_automation_point", {

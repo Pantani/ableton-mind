@@ -18,6 +18,7 @@ from ..errors import (
     OUT_OF_RANGE,
     RpcError,
 )
+from ..revision import device_rev, require_rev
 from ..schemas import (
     DeviceGetParametersInput,
     DeviceInspectPatcherInput,
@@ -200,6 +201,7 @@ def _infer_plugin_format(raw_format, class_text: str):
 @register("device.get_parameters")
 class DeviceGetParametersHandler(Handler):
     INPUT = DeviceGetParametersInput
+    PERMISSION = "read"
 
     def execute(self, params: DeviceGetParametersInput) -> dict:
         song = self.song
@@ -212,12 +214,15 @@ class DeviceGetParametersHandler(Handler):
             "class_name": _safe_str(_safe_get(device, "class_name", "")),
             "parameters": snapshot,
             "total": len(snapshot),
+            # Cycle B: optimistic-concurrency token for this device scope.
+            "rev": device_rev(device),
         }
 
 
 @register("device.inspect_patcher")
 class DeviceInspectPatcherHandler(Handler):
     INPUT = DeviceInspectPatcherInput
+    PERMISSION = "read"
 
     def execute(self, params: DeviceInspectPatcherInput) -> dict:
         song = self.song
@@ -306,6 +311,7 @@ class DeviceInspectPatcherHandler(Handler):
 @register("device.inspect_plugin")
 class DeviceInspectPluginHandler(Handler):
     INPUT = DeviceInspectPluginInput
+    PERMISSION = "read"
 
     def execute(self, params: DeviceInspectPluginInput) -> dict:
         song = self.song
@@ -398,12 +404,15 @@ class DeviceSetParameterHandler(Handler):
     (for is_quantized=True)."""
 
     INPUT = DeviceSetParameterInput
+    PERMISSION = "edit"
 
     def execute(self, params: DeviceSetParameterInput) -> dict:
         song = self.song
         if song is None:
             raise RpcError(LIVE_NOT_RUNNING, "Live song is not available")
         _, device = _resolve_device(song, params.track_index, params.device_index)
+        # Cycle B: fail-closed optimistic-concurrency guard (device scope).
+        require_rev(getattr(self, "_expected_rev", None), device_rev(device))
         plist = list(getattr(device, "parameters", []) or [])
         np = len(plist)
         if params.parameter_index < 0 or params.parameter_index >= np:
@@ -433,6 +442,8 @@ class DeviceSetParameterHandler(Handler):
                 "name": str(getattr(p, "name", "")),
                 "before": before,
                 "after": before,
+                "rev": device_rev(device),
+                "undo_excluded": [],
             }
         with undo_step("device.set_parameter", song):
             p.value = float(params.value)
@@ -442,4 +453,6 @@ class DeviceSetParameterHandler(Handler):
             "name": str(getattr(p, "name", "")),
             "before": before,
             "after": after,
+            "rev": device_rev(device),
+            "undo_excluded": [],
         }

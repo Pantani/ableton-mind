@@ -111,7 +111,7 @@ class TestBridgeEndToEnd(unittest.TestCase):
         self.assertEqual(resp["jsonrpc"], "2.0")
         self.assertEqual(resp["id"], 1)
         self.assertEqual(resp["result"]["bridge"], "ableton-mind/python")
-        self.assertEqual(resp["result"]["protocol_version"], "0.1")
+        self.assertEqual(resp["result"]["protocol_version"], "0.2")
 
     def test_system_ping(self):
         resp = _rpc(self.sock, "system.ping", {})

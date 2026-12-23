@@ -16,3 +16,4 @@ from . import device  # noqa: F401
 from . import arrangement  # noqa: F401
 from . import session_phase5  # noqa: F401
 from . import push  # noqa: F401
+from . import jobs  # noqa: F401

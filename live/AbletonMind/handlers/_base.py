@@ -32,10 +32,16 @@ def register(method: str):
 
 
 class Handler:
-    """Base. Subclasses define `INPUT` (dataclass) and `execute(params)`."""
+    """Base. Subclasses define `INPUT` (dataclass) and `execute(params)`.
+
+    `PERMISSION` declares the safety class the dispatcher enforces (Cycle A).
+    One of {"read","transport","edit","files","delete"}. Base default is the
+    safest class, "read". Subclasses that mutate state MUST override it.
+    """
 
     INPUT = None  # type: ignore
     METHOD: str = ""
+    PERMISSION: str = "read"
 
     def __init__(self, ctrl):
         # `ctrl` is the ControlSurface (or a stub in tests). Must expose

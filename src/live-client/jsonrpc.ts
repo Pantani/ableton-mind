@@ -92,6 +92,9 @@ export const ABLETON_MIND_ERRORS = {
   TRANSACTION_ERROR: -32006,
   LISTENER_ERROR: -32007,
   KNOWLEDGE_LOOKUP_FAILED: -32008,
+  // Cycle B — concurrency & integrity (contract cycle-b-concurrency.md §7).
+  STATE_CONFLICT: -32010,
+  OPERATION_ID_REUSED: -32011,
 } as const;
 
 // ---------- Helpers ------------------------------------------------------

@@ -11,6 +11,14 @@ import { z } from "zod";
 
 import { UNVERIFIABLE, verifyAll, verifyField } from "../feedback/verify.js";
 import { defineTool } from "../server/define-tool.js";
+import {
+  asRunningJob,
+  callGuarded,
+  concurrencyOutputShape,
+  guardArgsShape,
+  pickConcurrency,
+  runningJobSchema,
+} from "../server/guarded.js";
 
 // ----- create_midi_clip ------------------------------------------------------
 
@@ -49,6 +57,7 @@ export const createMidiClipTool = defineTool({
     "Create an empty MIDI clip in a session clip slot. Use when the target MIDI track and clip slot are known and a new clip is needed. NOT idempotent for occupied slots; wrapped in an undo step and verified by returned clip length/name.",
   input: createMidiClipInputSchema,
   output: createMidiClipOutputSchema,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
   handler: async (input, ctx) => {
     const raw = await ctx.bridge.call("clip.create_midi", {
       track_index: input.track_index,
@@ -83,9 +92,10 @@ const clipAddNotesInputSchema = z.object({
   track_index: z.number().int().nonnegative(),
   clip_slot_index: z.number().int().nonnegative(),
   notes: z.array(noteSchema).min(1),
+  ...guardArgsShape,
 });
 
-const clipAddNotesOutputSchema = z.object({
+const clipAddNotesResultSchema = z.object({
   ok: z.literal(true),
   verified: z.boolean(),
   changed: z.literal(true),
@@ -100,7 +110,10 @@ const clipAddNotesOutputSchema = z.object({
       tolerance: z.number().optional(),
     })
     .nullable(),
+  ...concurrencyOutputShape,
 });
+
+const clipAddNotesOutputSchema = z.union([clipAddNotesResultSchema, runningJobSchema]);
 
 const clipAddNotesBridgeResult = z.object({
   changed: z.literal(true),
@@ -115,15 +128,23 @@ export const clipAddNotesTool = defineTool({
     "Add MIDI notes to an existing session clip using ADR-0003 note fields. Use after creating or locating the target clip. NOT idempotent: repeated calls append notes; returns added count and verification diff if the count does not match.",
   input: clipAddNotesInputSchema,
   output: clipAddNotesOutputSchema,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
   handler: async (input, ctx) => {
-    const raw = await ctx.bridge.call("clip.add_notes", {
-      track_index: input.track_index,
-      clip_slot_index: input.clip_slot_index,
-      notes: input.notes,
-    });
+    const raw = await callGuarded(
+      ctx.bridge,
+      "clip.add_notes",
+      {
+        track_index: input.track_index,
+        clip_slot_index: input.clip_slot_index,
+        notes: input.notes,
+      },
+      input,
+    );
+    const running = asRunningJob(raw);
+    if (running) return running;
     const parsed = clipAddNotesBridgeResult.parse(raw);
     const v = verifyField(input.notes.length, parsed.added, { field: "added" });
-    return { ok: true as const, verified: v.ok, ...parsed, diff: v.diff };
+    return { ok: true as const, verified: v.ok, ...parsed, diff: v.diff, ...pickConcurrency(raw) };
   },
 });
 
@@ -164,6 +185,7 @@ export const clipFireTool = defineTool({
     "Trigger a session clip slot. Use when the user wants to launch a specific clip in Session view. Idempotent for already-playing clips, returning changed=false; playback state is async, so verification is marked unverified.",
   input: clipSlotRefSchema,
   output: clipFireOutputSchema,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   handler: async (input, ctx) => {
     const raw = await ctx.bridge.call("clip.fire", {
       track_index: input.track_index,
@@ -183,6 +205,7 @@ export const clipStopTool = defineTool({
     "Stop playback for a specific session clip slot. Use to halt one clip without stopping the global transport. Idempotent for already-stopped clips; returns changed=false when no launch state changed and marks async playback verification unverified.",
   input: clipSlotRefSchema,
   output: clipFireOutputSchema,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   handler: async (input, ctx) => {
     const raw = await ctx.bridge.call("clip.stop", {
       track_index: input.track_index,
@@ -200,9 +223,10 @@ const clipSetNameInputSchema = z.object({
   track_index: z.number().int().nonnegative(),
   clip_slot_index: z.number().int().nonnegative(),
   name: z.string().min(1),
+  ...guardArgsShape,
 });
 
-const clipSetNameOutputSchema = z.object({
+const clipSetNameResultSchema = z.object({
   ok: z.literal(true),
   verified: z.boolean(),
   changed: z.boolean(),
@@ -216,7 +240,10 @@ const clipSetNameOutputSchema = z.object({
       tolerance: z.number().optional(),
     })
     .nullable(),
+  ...concurrencyOutputShape,
 });
+
+const clipSetNameOutputSchema = z.union([clipSetNameResultSchema, runningJobSchema]);
 
 const clipSetNameBridgeResult = z.object({
   changed: z.boolean(),
@@ -230,15 +257,23 @@ export const clipSetNameTool = defineTool({
     "Rename a session clip by track and slot index. Use after confirming the target clip exists. Idempotent: unchanged names return changed=false; verified via read-after-write and returns before/after names.",
   input: clipSetNameInputSchema,
   output: clipSetNameOutputSchema,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   handler: async (input, ctx) => {
-    const raw = await ctx.bridge.call("clip.set_name", {
-      track_index: input.track_index,
-      clip_slot_index: input.clip_slot_index,
-      name: input.name,
-    });
+    const raw = await callGuarded(
+      ctx.bridge,
+      "clip.set_name",
+      {
+        track_index: input.track_index,
+        clip_slot_index: input.clip_slot_index,
+        name: input.name,
+      },
+      input,
+    );
+    const running = asRunningJob(raw);
+    if (running) return running;
     const parsed = clipSetNameBridgeResult.parse(raw);
     const v = verifyField(input.name, parsed.after, { field: "name" });
-    return { ok: true as const, verified: v.ok, ...parsed, diff: v.diff };
+    return { ok: true as const, verified: v.ok, ...parsed, diff: v.diff, ...pickConcurrency(raw) };
   },
 });
 
@@ -250,6 +285,7 @@ const clipSetLoopInputSchema = z.object({
   loop_start: z.number().nonnegative().optional(),
   loop_end: z.number().positive().optional(),
   looping: z.boolean().optional(),
+  ...guardArgsShape,
 });
 
 const loopStateSchema = z.object({
@@ -258,7 +294,7 @@ const loopStateSchema = z.object({
   looping: z.boolean(),
 });
 
-const clipSetLoopOutputSchema = z.object({
+const clipSetLoopResultSchema = z.object({
   ok: z.literal(true),
   verified: z.boolean(),
   changed: z.boolean(),
@@ -272,7 +308,10 @@ const clipSetLoopOutputSchema = z.object({
       tolerance: z.number().optional(),
     })
     .nullable(),
+  ...concurrencyOutputShape,
 });
+
+const clipSetLoopOutputSchema = z.union([clipSetLoopResultSchema, runningJobSchema]);
 
 const clipSetLoopBridgeResult = z.object({
   changed: z.boolean(),
@@ -295,9 +334,10 @@ const clipSetEnvelopeInputSchema = z.object({
   clip_slot_index: z.number().int().nonnegative(),
   parameter_path: parameterPathSchema,
   points: z.array(envelopePointSchema),
+  ...guardArgsShape,
 });
 
-const clipSetEnvelopeOutputSchema = z.object({
+const clipSetEnvelopeResultSchema = z.object({
   ok: z.literal(true),
   verified: z.boolean(),
   changed: z.literal(true),
@@ -313,7 +353,10 @@ const clipSetEnvelopeOutputSchema = z.object({
       tolerance: z.number().optional(),
     })
     .nullable(),
+  ...concurrencyOutputShape,
 });
+
+const clipSetEnvelopeOutputSchema = z.union([clipSetEnvelopeResultSchema, runningJobSchema]);
 
 const clipSetEnvelopeBridgeResult = z.object({
   changed: z.literal(true),
@@ -329,14 +372,22 @@ export const clipSetEnvelopeTool = defineTool({
     "Replace all automation points for one clip envelope. Use when the user wants a complete envelope rewrite for mixer or device parameters. NOT idempotent for partial edits; returns written point count and verification diff after hold-curve expansion.",
   input: clipSetEnvelopeInputSchema,
   output: clipSetEnvelopeOutputSchema,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
   handler: async (input, ctx) => {
     const locator = parseParameterLocator(input.parameter_path);
-    const raw = await ctx.bridge.call("clip.envelope_set_points", {
-      track_index: input.track_index,
-      clip_slot_index: input.clip_slot_index,
-      parameter_locator: locator,
-      points: input.points,
-    });
+    const raw = await callGuarded(
+      ctx.bridge,
+      "clip.envelope_set_points",
+      {
+        track_index: input.track_index,
+        clip_slot_index: input.clip_slot_index,
+        parameter_locator: locator,
+        points: input.points,
+      },
+      input,
+    );
+    const running = asRunningJob(raw);
+    if (running) return running;
     const parsed = clipSetEnvelopeBridgeResult.parse(raw);
     // TD-023: `hold` curve_type inserts 2 points in the bridge per LLM point
     // (one leading edge + the point itself). We compute the expected total.
@@ -345,7 +396,7 @@ export const clipSetEnvelopeTool = defineTool({
       0,
     );
     const v = verifyField(expectedCount, parsed.points, { field: "points" });
-    return { ok: true as const, verified: v.ok, ...parsed, diff: v.diff };
+    return { ok: true as const, verified: v.ok, ...parsed, diff: v.diff, ...pickConcurrency(raw) };
   },
 });
 
@@ -355,14 +406,22 @@ export const clipSetLoopTool = defineTool({
     "Configure a clip's loop_start, loop_end, and/or looping flag while preserving omitted fields. Use for clip loop edits after locating the clip. Idempotent within 1e-4 and verified against only the fields provided by the caller.",
   input: clipSetLoopInputSchema,
   output: clipSetLoopOutputSchema,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   handler: async (input, ctx) => {
-    const raw = await ctx.bridge.call("clip.set_loop", {
-      track_index: input.track_index,
-      clip_slot_index: input.clip_slot_index,
-      loop_start: input.loop_start,
-      loop_end: input.loop_end,
-      looping: input.looping,
-    });
+    const raw = await callGuarded(
+      ctx.bridge,
+      "clip.set_loop",
+      {
+        track_index: input.track_index,
+        clip_slot_index: input.clip_slot_index,
+        loop_start: input.loop_start,
+        loop_end: input.loop_end,
+        looping: input.looping,
+      },
+      input,
+    );
+    const running = asRunningJob(raw);
+    if (running) return running;
     const parsed = clipSetLoopBridgeResult.parse(raw);
     // Only verify fields that the LLM passed.
     const checks = [
@@ -380,6 +439,6 @@ export const clipSetLoopTool = defineTool({
         : UNVERIFIABLE,
     ];
     const v = verifyAll(...checks);
-    return { ok: true as const, verified: v.ok, ...parsed, diff: v.diff };
+    return { ok: true as const, verified: v.ok, ...parsed, diff: v.diff, ...pickConcurrency(raw) };
   },
 });

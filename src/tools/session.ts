@@ -28,6 +28,8 @@ const outputSchema = z.object({
   song_length: z.number(),
   root_note: z.number().int().min(0).max(127),
   scale_name: z.string(),
+  // Cycle B §1: optimistic-concurrency token for the `song` scope.
+  rev: z.string().optional(),
 });
 
 const bridgeResultSchema = outputSchema.omit({ ok: true, verified: true });
@@ -38,6 +40,7 @@ export const sessionGetInfoTool = defineTool({
     "Read-only top-level snapshot of the Live set. Use first when orienting an agent before edits; returns tempo, transport, time signature, track counts, root note, and scale without mutating the session.",
   input: inputSchema,
   output: outputSchema,
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   handler: async (_input, ctx) => {
     const raw = await ctx.bridge.call("session.get_info", {});
     const parsed = bridgeResultSchema.parse(raw);

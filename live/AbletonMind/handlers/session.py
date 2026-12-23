@@ -5,6 +5,7 @@ Equivalent of ahujasid/ableton-mcp's `get_session_info`. LLM uses it to
 orient itself before mutating (LOM exploration).
 """
 from ..errors import LIVE_NOT_RUNNING, RpcError
+from ..revision import song_rev
 from ..schemas import SessionGetInfoInput, SessionLinkStatusInput
 from ._base import Handler, register
 
@@ -128,6 +129,7 @@ def _link_status_source_name(sources_used):
 @register("session.get_info")
 class SessionGetInfoHandler(Handler):
     INPUT = SessionGetInfoInput
+    PERMISSION = "read"
 
     def execute(self, params: SessionGetInfoInput) -> dict:
         song = self.song
@@ -160,12 +162,15 @@ class SessionGetInfoHandler(Handler):
             "song_length": float(getattr(song, "song_length", 0.0)),
             "root_note": int(getattr(song, "root_note", 0)),
             "scale_name": str(getattr(song, "scale_name", "")),
+            # Cycle B: optimistic-concurrency token for the song scope.
+            "rev": song_rev(song),
         }
 
 
 @register("session.link_status")
 class SessionLinkStatusHandler(Handler):
     INPUT = SessionLinkStatusInput
+    PERMISSION = "read"
 
     def execute(self, params: SessionLinkStatusInput) -> dict:
         song = self.song

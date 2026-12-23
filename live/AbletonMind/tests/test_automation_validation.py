@@ -13,7 +13,7 @@ Covers two layers of defense against non-finite / out-of-range automation data:
 import math
 import unittest
 
-from ..bridge import BridgeServer
+from ..bridge import BridgeServer, _Connection
 from ..errors import INVALID_PARAMS, PARSE_ERROR, RpcError
 from ..handlers.arrangement import ArrangementAddAutomationPointHandler
 from ..schemas import ArrangementAddAutomationPointInput
@@ -45,7 +45,9 @@ class TestBridgeRejectsNonFiniteJson(unittest.TestCase):
         )
 
     def _process(self, raw: bytes):
-        return self.server._process_line(raw)
+        # Cycle A made _process_line take a per-connection object; headless mode
+        # bypasses auth, so a bare authed connection is enough for these parse tests.
+        return self.server._process_line(raw, _Connection())
 
     def test_rejects_nan_literal(self):
         resp = self._process(

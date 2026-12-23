@@ -11,6 +11,7 @@ Track-domain handlers.
 from typing import Optional
 
 from ..errors import LIVE_NOT_RUNNING, OBJECT_NOT_FOUND, OUT_OF_RANGE, RpcError
+from ..revision import require_rev, track_rev, undo_excluded_for
 from ..schemas import (
     TrackCreateInput,
     TrackGetInfoInput,
@@ -67,6 +68,7 @@ def _snapshot_master(track) -> dict:
 @register("track.list")
 class TrackListHandler(Handler):
     INPUT = TrackListInput
+    PERMISSION = "read"
 
     def execute(self, params: TrackListInput) -> dict:
         song = self.song
@@ -106,6 +108,7 @@ class TrackCreateHandler(Handler):
     """
 
     INPUT = TrackCreateInput
+    PERMISSION = "edit"
 
     def execute(self, params: TrackCreateInput) -> dict:
         song = self.song
@@ -221,6 +224,7 @@ class TrackUpsertHandler(Handler):
     """
 
     INPUT = TrackUpsertInput
+    PERMISSION = "edit"
 
     def execute(self, params: TrackUpsertInput) -> dict:
         song = self.song
@@ -286,19 +290,34 @@ class TrackUpsertHandler(Handler):
 @register("track.set_name")
 class TrackSetNameHandler(Handler):
     INPUT = TrackSetNameInput
+    PERMISSION = "edit"
 
     def execute(self, params: TrackSetNameInput) -> dict:
         song = self.song
         if song is None:
             raise RpcError(LIVE_NOT_RUNNING, "Live song is not available")
         track = _require_regular_track(song, params.index)
+        # Cycle B: fail-closed optimistic-concurrency guard (track scope).
+        require_rev(getattr(self, "_expected_rev", None), track_rev(track))
         before = str(getattr(track, "name", ""))
         if before == params.name:
-            return {"changed": False, "before": before, "after": before}
+            return {
+                "changed": False,
+                "before": before,
+                "after": before,
+                "rev": track_rev(track),
+                "undo_excluded": [],
+            }
         with undo_step("track.set_name", song):
             track.name = params.name
         after = str(getattr(track, "name", ""))
-        return {"changed": True, "before": before, "after": after}
+        return {
+            "changed": True,
+            "before": before,
+            "after": after,
+            "rev": track_rev(track),
+            "undo_excluded": undo_excluded_for(["name"]),
+        }
 
 
 @register("track.set_volume")
@@ -306,6 +325,7 @@ class TrackSetVolumeHandler(Handler):
     """Volume normalized 0..1 per ADR-0004. Idempotent within 1e-4."""
 
     INPUT = TrackSetVolumeInput
+    PERMISSION = "edit"
 
     def execute(self, params: TrackSetVolumeInput) -> dict:
         song = self.song
@@ -319,6 +339,8 @@ class TrackSetVolumeHandler(Handler):
                 "volume out of range",
                 {"min": 0.0, "max": 1.0, "got": v},
             )
+        # Cycle B: fail-closed optimistic-concurrency guard (track scope).
+        require_rev(getattr(self, "_expected_rev", None), track_rev(track))
 
         mixer = getattr(track, "mixer_device", None)
         if mixer is None:
@@ -343,6 +365,8 @@ class TrackSetVolumeHandler(Handler):
                 "after": before,
                 "before_db": _volume_to_db(before),
                 "after_db": _volume_to_db(before),
+                "rev": track_rev(track),
+                "undo_excluded": [],
             }
         with undo_step("track.set_volume", song):
             vol.value = v
@@ -353,6 +377,8 @@ class TrackSetVolumeHandler(Handler):
             "after": after,
             "before_db": _volume_to_db(before),
             "after_db": _volume_to_db(after),
+            "rev": track_rev(track),
+            "undo_excluded": [],
         }
 
 
@@ -361,6 +387,7 @@ class TrackGetInfoHandler(Handler):
     """Read-only detail per regular track."""
 
     INPUT = TrackGetInfoInput
+    PERMISSION = "read"
 
     def execute(self, params: TrackGetInfoInput) -> dict:
         song = self.song
@@ -396,4 +423,6 @@ class TrackGetInfoHandler(Handler):
             "num_clip_slots": len(slots),
             "num_clips": clips_filled,
             "num_devices": len(devices),
+            # Cycle B: optimistic-concurrency token for this track scope.
+            "rev": track_rev(track),
         }

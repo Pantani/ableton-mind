@@ -15,6 +15,14 @@ import { z } from "zod";
 
 import { verifyField } from "../feedback/verify.js";
 import { defineTool } from "../server/define-tool.js";
+import {
+  asRunningJob,
+  callGuarded,
+  concurrencyOutputShape,
+  guardArgsShape,
+  pickConcurrency,
+  runningJobSchema,
+} from "../server/guarded.js";
 
 // ----- shared shapes ---------------------------------------------------------
 
@@ -70,6 +78,7 @@ export const trackListTool = defineTool({
     "Read-only list of regular, return, and master tracks in the current Live set. Use before addressing tracks by index or deciding where to create content; returns counts and optional return/master sections without mutating the session.",
   input: trackListInputSchema,
   output: trackListOutputSchema,
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   handler: async (input, ctx) => {
     const raw = await ctx.bridge.call("track.list", {
       include_master: input.include_master ?? true,
@@ -116,6 +125,7 @@ export const trackCreateTool = defineTool({
     "Create a new MIDI or audio track at an optional index. Use when the user explicitly wants another track. NOT idempotent: every call creates a track; returns the created track and verifies that its type matches the request.",
   input: trackCreateInputSchema,
   output: trackCreateOutputSchema,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
   handler: async (input, ctx) => {
     const raw = await ctx.bridge.call("track.create", {
       type: input.type,
@@ -174,6 +184,7 @@ export const trackUpsertTool = defineTool({
     "Find or create a track by name and type. Use when a workflow needs a named target track but should avoid duplicates. Idempotent: returns changed=false when the track already exists; verified by returned name/type.",
   input: trackUpsertInputSchema,
   output: trackUpsertOutputSchema,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   handler: async (input, ctx) => {
     const raw = await ctx.bridge.call("track.upsert", {
       name: input.name,
@@ -191,9 +202,10 @@ export const trackUpsertTool = defineTool({
 const trackSetNameInputSchema = z.object({
   index: z.number().int().nonnegative(),
   name: z.string().min(1),
+  ...guardArgsShape,
 });
 
-const trackSetNameOutputSchema = z.object({
+const trackSetNameResultSchema = z.object({
   ok: z.literal(true),
   verified: z.boolean(),
   changed: z.boolean(),
@@ -207,7 +219,10 @@ const trackSetNameOutputSchema = z.object({
       tolerance: z.number().optional(),
     })
     .nullable(),
+  ...concurrencyOutputShape,
 });
+
+const trackSetNameOutputSchema = z.union([trackSetNameResultSchema, runningJobSchema]);
 
 const trackSetNameBridgeResult = z.object({
   changed: z.boolean(),
@@ -221,11 +236,19 @@ export const trackSetNameTool = defineTool({
     "Rename a regular track by index. Use after track_list or track_get_info has confirmed the target track. Idempotent: unchanged names return changed=false; verified via read-after-write and returns before/after names.",
   input: trackSetNameInputSchema,
   output: trackSetNameOutputSchema,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   handler: async (input, ctx) => {
-    const raw = await ctx.bridge.call("track.set_name", { index: input.index, name: input.name });
+    const raw = await callGuarded(
+      ctx.bridge,
+      "track.set_name",
+      { index: input.index, name: input.name },
+      input,
+    );
+    const running = asRunningJob(raw);
+    if (running) return running;
     const parsed = trackSetNameBridgeResult.parse(raw);
     const v = verifyField(input.name, parsed.after, { field: "name" });
-    return { ok: true as const, verified: v.ok, ...parsed, diff: v.diff };
+    return { ok: true as const, verified: v.ok, ...parsed, diff: v.diff, ...pickConcurrency(raw) };
   },
 });
 
@@ -234,9 +257,10 @@ export const trackSetNameTool = defineTool({
 const trackSetVolumeInputSchema = z.object({
   index: z.number().int().nonnegative(),
   volume: z.number().min(0).max(1).describe("Normalized 0..1 per ADR-0004."),
+  ...guardArgsShape,
 });
 
-const trackSetVolumeOutputSchema = z.object({
+const trackSetVolumeResultSchema = z.object({
   ok: z.literal(true),
   verified: z.boolean(),
   changed: z.boolean(),
@@ -252,7 +276,10 @@ const trackSetVolumeOutputSchema = z.object({
       tolerance: z.number().optional(),
     })
     .nullable(),
+  ...concurrencyOutputShape,
 });
+
+const trackSetVolumeOutputSchema = z.union([trackSetVolumeResultSchema, runningJobSchema]);
 
 const trackSetVolumeBridgeResult = z.object({
   changed: z.boolean(),
@@ -268,14 +295,19 @@ export const trackSetVolumeTool = defineTool({
     "Set a regular track's mixer volume as a normalized 0..1 value. Use for mix balance changes after confirming the track index. Idempotent within 1e-4; returns linear and dB before/after values with verification diff on mismatch.",
   input: trackSetVolumeInputSchema,
   output: trackSetVolumeOutputSchema,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   handler: async (input, ctx) => {
-    const raw = await ctx.bridge.call("track.set_volume", {
-      index: input.index,
-      volume: input.volume,
-    });
+    const raw = await callGuarded(
+      ctx.bridge,
+      "track.set_volume",
+      { index: input.index, volume: input.volume },
+      input,
+    );
+    const running = asRunningJob(raw);
+    if (running) return running;
     const parsed = trackSetVolumeBridgeResult.parse(raw);
     const v = verifyField(input.volume, parsed.after, { tolerance: 1e-4, field: "volume" });
-    return { ok: true as const, verified: v.ok, ...parsed, diff: v.diff };
+    return { ok: true as const, verified: v.ok, ...parsed, diff: v.diff, ...pickConcurrency(raw) };
   },
 });
 
@@ -303,6 +335,9 @@ const trackGetInfoOutputSchema = z.object({
   num_clip_slots: z.number().int().nonnegative(),
   num_clips: z.number().int().nonnegative(),
   num_devices: z.number().int().nonnegative(),
+  // Cycle B §1: optimistic-concurrency token for the `track` scope (optional for
+  // forward/backward compat with a 0.1-style bridge that omits it).
+  rev: z.string().optional(),
 });
 
 const trackGetInfoBridgeResult = trackGetInfoOutputSchema.omit({ ok: true, verified: true });
@@ -313,6 +348,7 @@ export const trackGetInfoTool = defineTool({
     "Read-only details for one regular track by index. Use before track-scoped edits to inspect name, type, volume, panning, sends, clip slots, clips, and device counts; returns verified state without mutating the session.",
   input: trackGetInfoInputSchema,
   output: trackGetInfoOutputSchema,
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   handler: async (input, ctx) => {
     const raw = await ctx.bridge.call("track.get_info", { index: input.index });
     const parsed = trackGetInfoBridgeResult.parse(raw);

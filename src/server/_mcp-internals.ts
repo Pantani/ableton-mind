@@ -11,6 +11,8 @@
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
+import type { ElicitParams, ElicitResult, ElicitationCapability } from "./confirm-deletion.js";
+
 /**
  * Function that sends a notification from the MCP server to the client.
  *
@@ -41,6 +43,39 @@ export function getServerNotifier(server: McpServer): ServerNotifier {
   }
   return async (method, params) => {
     await underlying.notification!({ method, params });
+  };
+}
+
+/**
+ * Builds an {@link ElicitationCapability} from an `McpServer`.
+ *
+ * In `@modelcontextprotocol/sdk` 1.x the elicitation surface and client
+ * capabilities live on the underlying `Server` (`McpServer.server`). We
+ * encapsulate that access here (TD-019) so a version bump only touches this
+ * file.
+ */
+interface ClientCapabilitiesLike {
+  elicitation?: unknown;
+}
+
+interface ElicitationServerInternals {
+  getClientCapabilities?: () => ClientCapabilitiesLike | undefined;
+  elicitInput?: (params: ElicitParams) => Promise<ElicitResult>;
+}
+
+export function getElicitationCapability(server: McpServer): ElicitationCapability {
+  const underlying = (server as unknown as { server?: ElicitationServerInternals }).server;
+  const supported = Boolean(underlying?.getClientCapabilities?.()?.elicitation);
+  return {
+    supported,
+    elicit: async (params) => {
+      if (!underlying || typeof underlying.elicitInput !== "function") {
+        throw new SdkIncompatibilityError(
+          "McpServer.server.elicitInput is not available; SDK incompatibility",
+        );
+      }
+      return underlying.elicitInput(params);
+    },
   };
 }
 

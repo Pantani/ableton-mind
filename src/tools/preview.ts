@@ -72,6 +72,7 @@ export const sessionSnapshotTool = defineTool({
     "Read-only deep snapshot of the Live session. Use before and after mutating tools to verify changes with session_diff; returns tracks and optional clips/devices without changing playback or session state.",
   input: snapInputSchema,
   output: snapOutputSchema,
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   handler: async (input, ctx) => {
     const raw = await ctx.bridge.call("session.snapshot", {
       include_clips: input.include_clips ?? true,
@@ -112,6 +113,7 @@ export const sessionDiffTool = defineTool({
     "Compare a previous session_snapshot with the current Live state. Use after a mutation batch to verify what actually changed; returns added/removed/changed paths with before/after values and a change count.",
   input: diffInputSchema,
   output: diffOutputSchema,
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   handler: async (input, ctx) => {
     const raw = await ctx.bridge.call("session.diff", { previous: input.previous });
     const parsed = diffBridgeResult.parse(raw);
@@ -146,6 +148,7 @@ export const renderPreviewTool = defineTool({
     "Preview the current Live set state. Use when an agent needs a lightweight result check; mode 'snapshot' returns deep state without audio, while mode 'bounce' is reserved for future audio export and returns requested bar count.",
   input: previewInputSchema,
   output: previewOutputSchema,
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   handler: async (input, ctx) => {
     const raw = await ctx.bridge.call("render.preview", {
       mode: input.mode ?? "snapshot",

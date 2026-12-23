@@ -19,6 +19,10 @@ from typing import Optional
 class HelloInput:
     client: str = ""
     version: str = ""
+    # Cycle A: per-connection auth token. Consumed by the dispatcher's auth gate
+    # (read from the raw params before this dataclass is built); accepted here so
+    # `system.hello` params validate. The handler itself ignores it.
+    auth_token: str = ""
 
 
 # ---------------------------------------------------------------------------
@@ -27,6 +31,28 @@ class HelloInput:
 @dataclass
 class PingInput:
     pass
+
+
+# ---------------------------------------------------------------------------
+# job.status / job.cancel (Cycle B — cooperative jobs)
+# ---------------------------------------------------------------------------
+@dataclass
+class JobStatusInput:
+    job_id: str = ""
+
+
+@dataclass
+class JobCancelInput:
+    job_id: str = ""
+
+
+# ---------------------------------------------------------------------------
+# system._demo_job (Cycle B — headless/tests-only infra proof)
+# ---------------------------------------------------------------------------
+@dataclass
+class DemoJobInput:
+    steps: int = 3
+    cancellable: bool = True
 
 
 # ---------------------------------------------------------------------------

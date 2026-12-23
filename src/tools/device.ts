@@ -15,6 +15,14 @@ import { z } from "zod";
 import { verifyField } from "../feedback/verify.js";
 import { type DeviceSchema, findParameter, loadAllDevices } from "../knowledge/index.js";
 import { defineTool } from "../server/define-tool.js";
+import {
+  asRunningJob,
+  callGuarded,
+  concurrencyOutputShape,
+  guardArgsShape,
+  pickConcurrency,
+  runningJobSchema,
+} from "../server/guarded.js";
 
 // ----- shared shapes ---------------------------------------------------------
 
@@ -100,6 +108,8 @@ const getParamsOutputSchema = z.object({
   parameters: z.array(enrichedParamSchema),
   total: z.number().int().nonnegative(),
   knowledge_matched: z.boolean().describe("True if device was found in the knowledge base."),
+  // Cycle B §1: optimistic-concurrency token for the `device` scope.
+  rev: z.string().optional(),
 });
 
 const getParamsBridgeResult = z.object({
@@ -107,6 +117,7 @@ const getParamsBridgeResult = z.object({
   class_name: z.string(),
   parameters: z.array(deviceParamSnapshotSchema),
   total: z.number().int().nonnegative(),
+  rev: z.string().optional(),
 });
 
 /** Heuristic match: matches by exact `name` OR exact `class_name`. */
@@ -130,6 +141,7 @@ export const deviceGetParametersTool = defineTool({
     "Read-only list of parameters for a device by track/device index. Use before parameter automation or value changes; returns value/range/automation state and knowledge-base unit/description metadata when the device matches bundled schemas.",
   input: getParamsInputSchema,
   output: getParamsOutputSchema,
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   handler: async (input, ctx) => {
     const raw = await ctx.bridge.call("device.get_parameters", input);
     const parsed = getParamsBridgeResult.parse(raw);
@@ -156,6 +168,7 @@ export const deviceGetParametersTool = defineTool({
       parameters: enriched,
       total: parsed.total,
       knowledge_matched: knowledge !== null,
+      ...(parsed.rev !== undefined ? { rev: parsed.rev } : {}),
     };
   },
 });
@@ -169,12 +182,13 @@ const setParamInputSchema = z
     parameter_index: z.number().int().nonnegative().optional(),
     parameter_name: z.string().min(1).optional(),
     value: z.number(),
+    ...guardArgsShape,
   })
   .refine((v) => v.parameter_index !== undefined || v.parameter_name !== undefined, {
     message: "either parameter_index or parameter_name must be provided",
   });
 
-const setParamOutputSchema = z.object({
+const setParamResultSchema = z.object({
   ok: z.literal(true),
   verified: z.boolean(),
   changed: z.boolean(),
@@ -190,7 +204,10 @@ const setParamOutputSchema = z.object({
       tolerance: z.number().optional(),
     })
     .nullable(),
+  ...concurrencyOutputShape,
 });
+
+const setParamOutputSchema = z.union([setParamResultSchema, runningJobSchema]);
 
 const setParamBridgeResult = z.object({
   changed: z.boolean(),
@@ -205,6 +222,7 @@ export const deviceSetParameterTool = defineTool({
     "Set one device parameter by parameter_index or parameter_name. Use after device_get_parameters when possible. Idempotent within 1e-4 (or exact for quantized values); name lookup adds one bridge call and returns before/after value with verification diff.",
   input: setParamInputSchema,
   output: setParamOutputSchema,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   handler: async (input, ctx) => {
     let index = input.parameter_index;
     let resolvedFrom: "index" | "name_via_bridge" = "index";
@@ -230,12 +248,19 @@ export const deviceSetParameterTool = defineTool({
       resolvedFrom = "name_via_bridge";
     }
 
-    const raw = await ctx.bridge.call("device.set_parameter", {
-      track_index: input.track_index,
-      device_index: input.device_index,
-      parameter_index: index,
-      value: input.value,
-    });
+    const raw = await callGuarded(
+      ctx.bridge,
+      "device.set_parameter",
+      {
+        track_index: input.track_index,
+        device_index: input.device_index,
+        parameter_index: index,
+        value: input.value,
+      },
+      input,
+    );
+    const running = asRunningJob(raw);
+    if (running) return running;
     const parsed = setParamBridgeResult.parse(raw);
     const v = verifyField(input.value, parsed.after, {
       tolerance: 1e-4,
@@ -247,6 +272,7 @@ export const deviceSetParameterTool = defineTool({
       ...parsed,
       resolved_from: resolvedFrom,
       diff: v.diff,
+      ...pickConcurrency(raw),
     };
   },
 });
@@ -276,6 +302,7 @@ export const deviceInspectPatcherTool = defineTool({
     "Read-only Max for Live patcher discovery for a device. Use when deciding whether a device exposes inspectable M4L patcher metadata. Returns available=false with a reason when the target is not inspectable or the runtime lacks patcher access.",
   input: deviceDiscoveryInputSchema,
   output: inspectPatcherOutputSchema,
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   handler: async (input, ctx) => {
     const raw = await ctx.bridge.call("device.inspect_patcher", input);
     const parsed = inspectPatcherBridgeResult.parse(raw);
@@ -312,6 +339,7 @@ export const deviceInspectPluginTool = defineTool({
     "Read-only VST/AU plug-in discovery for a device. Use when identifying third-party plug-ins without relying on user-edited device names. Returns plug-in identity and parameters, or available=false with a reason for native devices or unsupported runtimes.",
   input: deviceDiscoveryInputSchema,
   output: inspectPluginOutputSchema,
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   handler: async (input, ctx) => {
     const raw = await ctx.bridge.call("device.inspect_plugin", input);
     const parsed = inspectPluginBridgeResult.parse(raw);

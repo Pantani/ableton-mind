@@ -6,6 +6,7 @@ return `changed: false` and don't touch Live (avoids useless undo step
 and loop restart).
 """
 from ..errors import LIVE_NOT_RUNNING, OUT_OF_RANGE, RpcError
+from ..revision import require_rev, song_rev
 from ..schemas import PlayInput, SetTempoInput, StopInput
 from ._base import Handler, register
 
@@ -25,6 +26,7 @@ def _require_song(handler) -> object:
 @register("transport.play")
 class PlayHandler(Handler):
     INPUT = PlayInput
+    PERMISSION = "transport"
 
     def execute(self, params: PlayInput) -> dict:
         song = _require_song(self)
@@ -57,6 +59,7 @@ class PlayHandler(Handler):
 @register("transport.stop")
 class StopHandler(Handler):
     INPUT = StopInput
+    PERMISSION = "transport"
 
     def execute(self, params: StopInput) -> dict:
         song = _require_song(self)
@@ -76,6 +79,7 @@ class StopHandler(Handler):
 @register("transport.set_tempo")
 class SetTempoHandler(Handler):
     INPUT = SetTempoInput
+    PERMISSION = "transport"
 
     def execute(self, params: SetTempoInput) -> dict:
         song = _require_song(self)
@@ -86,10 +90,24 @@ class SetTempoHandler(Handler):
                 "bpm out of range",
                 {"min": TEMPO_MIN, "max": TEMPO_MAX, "got": bpm},
             )
+        # Cycle B: fail-closed optimistic-concurrency guard (song scope).
+        require_rev(getattr(self, "_expected_rev", None), song_rev(song))
         before = float(song.tempo)
         # Compare with 0.001 tolerance to avoid redundant float set.
         if abs(before - bpm) < 1e-3:
-            return {"changed": False, "before": before, "after": before}
+            return {
+                "changed": False,
+                "before": before,
+                "after": before,
+                "rev": song_rev(song),
+                "undo_excluded": [],
+            }
         song.tempo = bpm
         after = float(song.tempo)
-        return {"changed": True, "before": before, "after": after}
+        return {
+            "changed": True,
+            "before": before,
+            "after": after,
+            "rev": song_rev(song),
+            "undo_excluded": [],
+        }

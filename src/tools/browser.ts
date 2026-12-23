@@ -41,6 +41,7 @@ export const browserGetCategoriesTool = defineTool({
     "Read-only list of root categories exposed by the Ableton Live Browser. Use before loading instruments, effects, presets, or samples by browser path; returns available=false with a reason when browser access is unavailable or headless.",
   input: inputSchema,
   output: outputSchema,
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   handler: async (_input, ctx) => {
     const raw = await ctx.bridge.call("browser.get_categories", {});
     const parsed = bridgeResultSchema.parse(raw);
@@ -83,6 +84,7 @@ export const browserLoadItemTool = defineTool({
     "Load an Ableton Browser item such as an instrument, effect, preset, or sample onto the selected or armed track. Use after browser_get_categories/path discovery. Idempotent best-effort: if the selected/armed track already has the item, returns changed=false; otherwise returns changed=true with loaded item name/path.",
   input: loadItemInputSchema,
   output: loadItemOutputSchema,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   handler: async (input, ctx) => {
     const raw = await ctx.bridge.call("browser.load_item", { path: input.path });
     const parsed = loadItemBridgeResult.parse(raw);

@@ -11,14 +11,16 @@
  */
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { z } from "zod";
+import { z } from "zod";
 
 import type { PromptDefinition } from "../prompts/index.js";
 import type { ResourceDefinition } from "../resources/index.js";
 import { logger } from "../utils/logger.js";
+import { getElicitationCapability } from "./_mcp-internals.js";
+import { confirmDeletion, describeDeletionTarget } from "./confirm-deletion.js";
 import type { BridgeClient, ToolContext } from "./context.js";
 import { createToolContext } from "./context.js";
-import type { ToolDefinition } from "./define-tool.js";
+import type { ToolAnnotations, ToolDefinition } from "./define-tool.js";
 
 export interface CreateServerOptions {
   bridge: BridgeClient;
@@ -112,15 +114,33 @@ function registerPrompt(server: McpServer, p: PromptDefinition): void {
   });
 }
 
-function registerTool(server: McpServer, tool: ToolDefinition, ctx: ToolContext): void {
+/** `confirm` fallback arg injected into destructive tools' input shape. */
+const confirmArgShape = {
+  confirm: z
+    .boolean()
+    .optional()
+    .describe(
+      "Set true to confirm this destructive action when your MCP client cannot show an " +
+        "interactive confirmation dialog.",
+    ),
+};
+
+export function registerTool(server: McpServer, tool: ToolDefinition, ctx: ToolContext): void {
   // The MCP SDK 1.x takes a ZodRawShape (object with shape, not ZodObject).
   // Our tools declare input as ZodObject by convention; we extract `.shape`.
   const shape = extractShape(tool.input);
+  const annotations: ToolAnnotations = tool.annotations ?? {};
+  const destructive = annotations.destructiveHint === true;
+  // Destructive tools expose an extra `confirm` arg for clients without
+  // elicitation support (contract §7).
+  const registerShape = destructive ? { ...shape, ...confirmArgShape } : shape;
 
-  server.tool(tool.name, tool.description, shape, async (rawInput: unknown) => {
+  const callback = async (rawInput: unknown) => {
     try {
-      const input = tool.input.parse(rawInput);
-      const result = await tool.handler(input, ctx);
+      const handlerInput = destructive
+        ? await resolveDestructiveInput(server, tool, rawInput)
+        : tool.input.parse(rawInput);
+      const result = await tool.handler(handlerInput, ctx);
       // Output schema is always an obj with `ok`. We re-validate to honor the contract
       // before sending to the MCP client.
       const validated = tool.output.parse(result);
@@ -145,7 +165,32 @@ function registerTool(server: McpServer, tool: ToolDefinition, ctx: ToolContext)
         ],
       };
     }
+  };
+
+  server.tool(tool.name, tool.description, registerShape, annotations, callback);
+}
+
+/**
+ * For destructive tools: strip the `confirm` fallback arg, run the human
+ * confirmation (elicitation or `confirm: true`), and inject the resulting
+ * `_confirm_token` into the parsed input so the handler forwards it to the
+ * bridge (contract §4).
+ */
+async function resolveDestructiveInput(
+  server: McpServer,
+  tool: ToolDefinition,
+  rawInput: unknown,
+): Promise<Record<string, unknown>> {
+  const raw = (rawInput ?? {}) as Record<string, unknown>;
+  const { confirm, ...rest } = raw;
+  const token = await confirmDeletion({
+    cap: getElicitationCapability(server),
+    toolName: tool.name,
+    summary: describeDeletionTarget(tool.name, rest),
+    confirmArg: confirm === true,
   });
+  const input = tool.input.parse(rest) as Record<string, unknown>;
+  return { ...input, _confirm_token: token };
 }
 
 /**

@@ -27,4 +27,14 @@ export {
   TS_CLIENT_VERSION,
   performHandshake,
 } from "./handshake.js";
-export type { HelloParams, HelloResult } from "./handshake.js";
+export type { HandshakeOptions, HelloParams, HelloResult } from "./handshake.js";
+
+export {
+  BRIDGE_CONFIG_PATH_ENV,
+  BridgeConfigMissingError,
+  NO_AUTH_ENV,
+  isNoAuth,
+  loadBridgeConfig,
+  resolveBridgeConfigPath,
+} from "./bridge-config.js";
+export type { BridgeConfig, LoadBridgeConfigOptions } from "./bridge-config.js";
