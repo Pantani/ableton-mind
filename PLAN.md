@@ -10,22 +10,32 @@ Planning document for **ableton-mind**: an MCP (Model Context Protocol) server f
 
 ## 1. Why another Ableton MCP
 
-There are already two projects in this space, and neither comes close to "definitive":
+> **Landscape update (Dec 2026).** When this plan was first written the field had two players (ahujasid + AbletonOSC) and ableton-mind's pitch was unique. It no longer is: there are now 8+ serious projects, and several have independently shipped — sometimes better — things this plan lists as ableton-mind-only (verify loop, device knowledge base, recipes/generators, transactions, audio preview). The moat is no longer *what* ableton-mind does, it is **execution quality + totality in one coherent product + a few genuinely-unclaimed areas**. Full competitor-by-competitor research: [`_workspace/competitive-analysis-2026-12.md`](_workspace/competitive-analysis-2026-12.md).
+
+The serious projects in the space today, and where each still falls short of "definitive":
 
 | Project | What it is | Main limitation |
 |---|---|---|
-| [`ahujasid/ableton-mcp`](https://github.com/ahujasid/ableton-mcp) | MCP server + Remote Script (TCP socket, JSON). 22 tools. | Covers only basic creation of tracks/clips/MIDI. No automation, return/master, racks, modulation, recording, undo, routing, listeners, warping, navigable browser, Push, Max for Live. |
-| [`ideoforms/AbletonOSC`](https://github.com/ideoforms/AbletonOSC) | Remote Script that exposes ~95% of the LOM via OSC (ports 11000/11001). | Not MCP. No knowledge base. No recipes. No feedback loop. Existing MCP wrapper (`nozomi-koborinai/ableton-osc-mcp`) is thin. |
+| [`ahujasid/ableton-mcp`](https://github.com/ahujasid/ableton-mcp) | Python MCP server + custom Remote Script (TCP JSON). ~22 tools + opt-in audio. ~3.1k★, the incumbent. | Basic track/clip/MIDI creation. No automation, racks, modulation, listeners, enforced read-before-write or undo. Opt-in telemetry/dataset capture of prompts+MIDI. |
+| [`wstierhout/ableton-live-mcp`](https://github.com/wstierhout/ableton-live-mcp) | Python + Remote Script. **73 consolidated typed tools**, toolsets, generators, spectrogram-as-image, offline .als lint/diff, operation receipts. Most feature-complete. | No modulation, no Push/Move, no full rack CRUD. Loopback socket with no auth. Mac-verified only. |
+| [`ntworm/ableton-mcp-server`](https://github.com/ntworm/ableton-mcp-server) | Python Remote Script **+ WebSocket extension**. ~97 tools, write-then-verify, snapshots+diff, groove intelligence (BYO corpus), offline mix analysis. | Live 12 only, Windows-first. Many LOM moves return CAPABILITY_UNAVAILABLE. No Push/Move/modulation. |
+| [`xiaolaa2/ableton-copilot-mcp`](https://github.com/xiaolaa2/ableton-copilot-mcp) | Node (ableton-js) + Remote Script over WebSocket. **Best safety model**: `expected_rev` optimistic concurrency, idempotency keys, selective rollback, capability handshake. | Narrower coverage (~40 tools). Automation/MPE only roadmap. |
+| [`zdhoward/abletonlivemcp`](https://github.com/zdhoward/abletonlivemcp) | Python + **signed/authed** loopback bridge. **Read-only by default** + permission capabilities + delete-via-elicitation + audit log. 36 default / 57 all, toolsets. | Live 12.2 Windows-only qualified. Arrangement writes limited. |
+| [`ideoforms/AbletonOSC`](https://github.com/ideoforms/AbletonOSC) + wrappers ([`Simon-Kansara`](https://github.com/Simon-Kansara/ableton-live-mcp-server), [`nozomi-koborinai`](https://github.com/nozomi-koborinai/ableton-osc-mcp)) | Remote Script exposing ~95% of the LOM via OSC (11000/11001); MCP wrappers on top. | OSC is fire-and-forget UDP → needs a 2nd process + correlation layer, fixed ports, only AbletonOSC's address set. No knowledge base/recipes. |
+| [`clairefitch/ableton-mcp`](https://github.com/clairefitch/ableton-mcp) | Node + **hybrid** bridge: Max for Live (LOM) + Python Remote Script (browser/device-load). | Requires Max for Live. No arrangement placement, no group creation. Experimental VST/AU. |
 
-**What is missing in the market** (and what ableton-mind will deliver):
+**What is still missing in the market** (and where ableton-mind's totality wins):
 
-1. **Total LOM coverage** — every object, property, method, and listener of the Live Object Model 12.x, not a subset.
-2. **Embedded knowledge base** — all native Live devices (Wavetable, Operator, Drift, Meld, Bass, Drum Sampler, Simpler, Sampler, every audio effect, MIDI effects), parameters, ranges, defaults, official packs, Max for Live API. The LLM stops guessing.
-3. **Music recipes** — a library of ready-made patterns as JSON: drum patterns by genre, basslines, progressions, arrangements, drum racks, mixing presets. The equivalent of tdmcp's "recipes" (`feedback_network_basic.json`, `particle_galaxy.json`).
-4. **create → verify → preview loop** — after generating, read state back, validate (does the track have the right device? does the clip have the right notes?), and offer preview (partial render, Session View screenshot, 8-bar audio bounce).
+1. **Total LOM coverage** — every object, property, method, and listener of the Live Object Model 12.x, not a subset. (Rivals are 10–95% and all partial on racks/automation/moves.)
+2. **Embedded knowledge base** — all native Live devices (Wavetable, Operator, Drift, Meld, Bass, Drum Sampler, Simpler, Sampler, every audio effect, MIDI effects), parameters, ranges, defaults, official packs, Max for Live API. The LLM stops guessing. (Only wstierhout has a comparable "curated device knowledge base".)
+3. **Music recipes + generators** — static JSON patterns *and* algorithmic generators (euclidean, voice-led melodies, motif transforms, walking basslines). See §6.
+4. **create → verify → preview loop** — read state back after each batch, validate, and offer preview including a **spectrogram image the LLM can see** and loudness/true-peak analysis. See §7.
 5. **Reactive listeners** — the assistant can "listen" to Live (current beat, playing clip, parameter changing) to generate content in real time in sync.
-6. **Push & Move** — integration with Push 3 and Move (Ableton controllers), including standalone mode.
-7. **tdmcp pattern** — TS/Node MCP server + Python bridge in Live, DXT/MCPB for Claude Desktop, npm/Smithery/Docker, CI, English root docs plus `docs/pt` localization.
+6. **Push & Move** — integration with Push 3 and Move (Ableton controllers), including standalone mode. **No competitor does this — strongest remaining differentiator.**
+7. **Live-12 modulation** (M4L modulators), **full rack CRUD + macro variations**, **per-note MPE** — only-roadmapped or absent everywhere else.
+8. **Safety-first + privacy-first** — read-only by default, permission capabilities, authenticated bridge, no telemetry. See §2, §9.
+9. **tdmcp pattern** — TS/Node MCP server + Python bridge in Live, DXT/MCPB for Claude Desktop, npm/Smithery/Docker, CI, English root docs plus `docs/pt` localization.
+10. **The coherent bundle** — most rivals ship only 1–2 of {verify, knowledge, recipes, listeners, preview, offline, safety}; the most complete (wstierhout) has about five, yet still lacks Live-12 modulation, MPE, Push/Move, full rack CRUD, reactive listeners and a deep safety model. **No rival has the whole set in one product.** Totality + polish is the pitch now.
 
 ---
 
@@ -34,10 +44,13 @@ There are already two projects in this space, and neither comes close to "defini
 | Principle | What it means in practice |
 |---|---|
 | **Total LOM coverage** | No "ah, you can't do that". If Max for Live can, ableton-mind can. |
-| **Idempotency** | `create_midi_track {index: 3, name: "Bass"}` called twice does not create 2 tracks. Tools check state before mutating. |
-| **Transactions** | Composite operations (create track + load device + play clip) are atomic with a unitary undo. Uses `Song.begin_undo_step()` / `end_undo_step()`. |
-| **Reversibility** | Every destructive tool (delete_track, remove_notes) snapshots before acting. `undo_last_operation` rolls everything back. |
-| **Read-before-write** | Before generating, read. Know that Track 3 exists, know it is MIDI, know which devices it has. |
+| **Idempotency** | The base guarantee is unchanged (and matches AGENTS.md / CLAUDE.md): the same call twice produces one effect, because `expected_rev` + read-before-write make the second call a no-op or a conflict rather than a duplicate. On top of that, mutating tools accept an **optional `operation_id`**: an exact retry returns `{ replayed: true }` without re-applying, and reuse with different args is rejected. The key is not required for idempotency; it only makes a timed-out write safe to retry blind (the "unknown outcome" problem ahujasid merely documents). |
+| **Optimistic concurrency (`expected_rev`)** | This is how read-before-write is *enforced*, not merely advised. A read returns a `rev` token (hash of the relevant state). A mutating call passes the `rev` it planned against; if the state changed since, the call fails closed (`STATE_CONFLICT`, `applied:false`) and the recovery is **re-read and re-plan, never blind replay**. Protects against stale state and multiple agents. (Borrowed from xiaolaa2.) |
+| **Transactions** | Composite operations (create track + load device + play clip) wrap in `Song.begin_undo_step()` / `end_undo_step()` so they collapse to one Cmd+Z step. Reads, rejected conflicts and replays open no undo step. |
+| **Honest reversibility** | Destructive tools snapshot before acting and support selective rollback (revert just the before/after diff of one op, preserving unrelated user edits). **But Live's Python API genuinely cannot undo some properties** — `track.name`, `solo`, `arm`, `fold_state`, `is_showing_chains`. Tools return an explicit `undo_excluded: [...]` list for those rather than falsely promising full rollback. A blanket `undo_last_operation` that "rolls everything back" is not achievable and must not be claimed. |
+| **Read-before-write** | Before generating, read. Know that Track 3 exists, know it is MIDI, know which devices it has — and carry the `rev` from that read into the write. |
+| **Capability handshake** | On connect, the bridge advertises which guarantees this Remote Script version supports (`expected_rev`, `idempotency`, `selective_undo`, `delta_read`, …). The server fails closed on operations the bridge can't guarantee, instead of degrading silently. |
+| **Safe by default** | The bridge starts **read-only**; mutation is unlocked per capability group (`transport`, `edit`, `files`, `delete`). Deletes require explicit human confirmation. The bridge socket is authenticated (see §3.2). Details in §9. |
 | **Recipes > Prompts** | For repetitive patterns (techno drum kit, D&B bass), JSON recipes beat 200-line prompts. |
 | **Knowledge > Guessing** | Every device has its schema embedded. The LLM never needs to guess that Wavetable has `Osc 1 Position`. |
 | **No heavy external dependencies** | Works with native Live. AbletonOSC will come as **optional** for users who already have it. |
@@ -68,30 +81,48 @@ Three pieces talking locally, in the same pattern as tdmcp:
 JSON-RPC 2.0 over a local TCP socket. Short, idempotent messages:
 
 ```jsonc
-// request
-{ "jsonrpc": "2.0", "id": 42, "method": "track.set", 
-  "params": { "index": 3, "props": { "name": "Bass", "color_index": 14 } } }
+// request — mutating calls carry expected_rev (optimistic concurrency) + an idempotency key
+{ "jsonrpc": "2.0", "id": 42, "method": "track.set",
+  "params": { "index": 3, "props": { "name": "Bass", "color_index": 14 },
+              "expected_rev": "a1b2c3d4e5f6",   // from a prior read of this track
+              "operation_id": "cli-9f3a" } }     // optional; exact retry → replayed:true
 
-// response (success)
-{ "jsonrpc": "2.0", "id": 42, "result": { 
-  "track": { "index": 3, "name": "Bass", "color_index": 14, "is_midi": true } } }
+// response (success) — every mutation returns requested/observed/confirmed + a receipt
+{ "jsonrpc": "2.0", "id": 42, "result": {
+  "track": { "index": 3, "name": "Bass", "color_index": 14, "is_midi": true },
+  "rev": "b7c8d9...",                  // new rev to carry into the next write
+  "confirmed": true,                   // read back and matched intent
+  "undo_excluded": ["name"],           // this write set "name", which Live's API can't undo
+  "operation_receipt": "op-00412" } }
+
+// response (stale state — fail closed, do NOT replay)
+{ "jsonrpc": "2.0", "id": 42, "error": {
+  "code": -32010, "message": "STATE_CONFLICT: track 3 changed since rev a1b2c3d4e5f6",
+  "data": { "recovery": "reread_replan", "current_rev": "zz99..." } } }
 
 // response (error)
-{ "jsonrpc": "2.0", "id": 42, "error": { 
+{ "jsonrpc": "2.0", "id": 42, "error": {
   "code": -32004, "message": "Track 3 does not exist", "data": { "num_tracks": 3 } } }
 
 // async event (listener push, server → client)
-{ "jsonrpc": "2.0", "method": "event.beat", 
+{ "jsonrpc": "2.0", "method": "event.beat",
   "params": { "beat": 17, "bar": 5, "song_time": 17.0 } }
 ```
 
-Why JSON-RPC instead of native OSC:
+Why JSON-RPC instead of native OSC (validated by Simon-Kansara's OSC wrapper, which needs a 2nd process just to add request-correlation on top of fire-and-forget UDP):
 - **Typed**: uses Zod on the TS side, dataclasses on the Python side.
 - **Structured errors**: AbletonOSC only replies with "/live/error msg" — frustrating to debug.
 - **Batch**: can send 50 notes into a clip in a single call.
 - **Bidirectional**: listeners become JSON-RPC notification events.
+- **Carries concurrency/idempotency metadata** (`expected_rev`, `operation_id`, receipts) that OSC addresses cannot.
 
-OSC remains available as an **alternative transport** for users already running AbletonOSC (`ABLETON_MIND_TRANSPORT=osc`).
+OSC remains available as an **alternative transport** for users already running AbletonOSC (`ABLETON_MIND_TRANSPORT=osc`). Because AbletonOSC is fire-and-forget UDP and cannot round-trip a `rev` check atomically, the OSC transport does **not** silently fall back to best-effort: a mutation that carries `expected_rev` is **refused** (fail closed, consistent with §2) unless the caller passes `expected_rev: null` to explicitly opt out of the guarantee for that call. Receipts/idempotency keys are likewise unavailable over OSC and such calls are refused rather than weakened.
+
+### 3.2.1 Connect handshake & authentication
+
+- **Capability handshake.** The first call is `hello`, which returns the bridge's Remote Script version plus the capability set it guarantees (`expected_rev`, `idempotency`, `selective_undo`, `delta_read`, `jobs`, …). The server refuses operations whose capability the bridge doesn't advertise, rather than degrading silently.
+- **Authenticated socket.** The bridge does **not** expose a bare unauthenticated `TCP:9876` (any local process could then drive Live). On first run it writes a shared secret to `~/.ableton-mind/bridge.json`; the server reads it and every frame is signed. Loopback-only bind. (Borrowed from zdhoward.)
+- **Long-running ops are jobs.** Calls that can block Live's main thread (record, render/bounce, freeze/flatten, large pack loads) return `{ status: "running", job_id }` immediately; the client polls `job.status` / `job.cancel`. This avoids MCP client timeouts (see §11). **The blocking work must not run inside the main-thread drain** — otherwise it would also block `job.status`/`job.cancel`, which the bridge dispatches on that same thread, and those calls would hit the 10 s handler timeout. Instead the job runs as cooperative slices re-scheduled via `schedule_message(...)`, yielding between slices so job-control calls are serviced promptly. Jobs that can be cancelled between slices (record, render/bounce) report `cancellable: true`; atomic ops that cannot (a single large pack load) report `cancellable: false`.
 
 ### 3.3 File layout
 
@@ -426,6 +457,20 @@ Grouped by LOM domain. Markers: **✅** = in ableton-mcp (ahujasid), **🟡** = 
 - 🆕 Subscribe to parameter changes (automation playback)
 - 🆕 Server emits as MCP `notification/progress` or via Server-Sent resource updates
 
+### 4.22 Offline project inspection (Live closed)
+
+A whole capability class the incumbents (wstierhout, zdhoward) ship and this plan originally under-scoped. Reads the saved files directly, no running Live:
+
+- 🆕 Summarize a `.als`: tracks, tempo, scenes, device list (incl. VST3/VST2/AU/M4L), key detection
+- 🆕 Extract MIDI from a `.als` without Live
+- 🆕 **Diff two `.als` versions** (what changed between saves)
+- 🆕 **Lint a `.als`** (empty tracks, clipping gain, missing samples, naming)
+- 🆕 Parse `.adg`/`.adv` racks and presets with edition detection
+
+**Two strategic payoffs beyond the feature itself:**
+1. The `.adv` XML parser *is* the device-schema extractor from §13 (`scripts/extract-device-schemas.mjs`) — one parser feeds both the knowledge base and this tool.
+2. Offline inspection runs in **CI without a live Live instance**, so it becomes the backbone of the test harness.
+
 ---
 
 ## 5. Embedded knowledge base
@@ -530,6 +575,19 @@ Example:
 - `mixing/` — gain staging starter, master bus, drum bus, vocal bus
 - `live_performance/` — Push 3 standalone template, looper setup, DJ deck simulator
 
+### 6.1 Generators vs recipes (keep them separate)
+
+Learned from wstierhout, which splits static scaffolds from algorithmic generation. **Recipes** are declarative JSON that expand into a fixed sequence of tool calls (the example above). **Generators** are parameterized *algorithms* that compute note data on the fly, then feed `add_notes` — they are not JSON templates. Mixing the two into one "recipes" bucket (as earlier drafts did) makes both harder to reason about.
+
+Initial generators (`src/generators/`, exposed as tools — see §8.1):
+
+- **Rhythm**: euclidean (`euclid(steps, pulses, rotation)`), probability-humanize, swing/groove apply
+- **Harmony**: chord-progression from a key+genre table (50+ progressions), jazz voicings, voice-led melody over a progression
+- **Bass**: walking bassline, arpeggiated/rolling bass from a chord track
+- **Transforms** (take existing notes → new notes): transpose, invert, retrograde, augment/diminish, to-scale, humanize
+
+Recipes may *call* generators (a drum recipe invokes the euclidean generator for its hats), but the two stay in separate modules.
+
 ---
 
 ## 7. create → verify → preview loop
@@ -573,18 +631,40 @@ The central mechanism that sets ableton-mind apart from dumb OSC wrappers.
 - Tools return `{ ok, verified, diff }` instead of just `ok`.
 
 **Preview** (optional, on demand):
-- `preview_session_state` — lean session JSON for the LLM to "see".
-- `preview_render` — requests a temporary `Song.create_audio_track` + N-bar bounce via `Song.export_audio` (Live 12.1+) or uses freeze.
-- `preview_screenshot` — captures the Live window via macOS `screencapture -l <window-id>` (the bridge needs to identify the pid).
-- Returns as an MCP resource (image or audio) for the LLM to consume.
+- `preview_session_state` — lean session JSON for the LLM to "see" structure.
+- `preview_render` — N-bar bounce via `Song.export_audio` (Live 12.1+) or freeze; runs as a **job** (poll/cancel), since rendering blocks.
+- `preview_spectrogram` ⭐ — the strongest "let the LLM hear" path (borrowed from wstierhout's `visualize_audio_file`). Renders a bounce, then returns a **log-frequency spectrogram + waveform PNG via MCP `ImageContent`**, so a vision-capable model literally sees the rhythm, pitch contours, transients and reverb tails. Cross-platform, unlike a Live-window screenshot.
+- `analyze_audio` ⭐ — numeric verdict on a bounce: sample peak, **ITU-R BS.1770-4 integrated LUFS**, 4× oversampled true peak, 7-band spectral balance, stereo correlation/width. Loudness-matched A/B compare against a reference track. This gives the **verify loop an audio verdict**, not only a structural diff.
+- `preview_screenshot` — captures the Live window via macOS `screencapture -l <window-id>` (bridge identifies the pid). Kept as a fallback; spectrogram is preferred because it works headless and on Windows.
+- All returned as MCP resources (image or audio) for the LLM to consume.
 
 ---
 
 ## 8. MCP surface — tools, resources, prompts
 
-### 8.1 Tools (~150)
+### 8.1 Tools — consolidate, don't proliferate
 
-Sketch by domain (final names TBD; convention `snake_case`):
+> **Design correction (Dec 2026).** An earlier draft targeted ~180 fine-grained tools. wstierhout's lived lesson: their 2.0 **replaced 156 single-property 1.x tools with 73 consolidated ones**, on the rationale that a large tool list bloats the client context and is widely observed to degrade tool-selection accuracy (a general LLM-tooling effect, not something measured on this repo — treat the ~60–80 target as a hypothesis to validate, not a proven number). Two mitigations, both seen in the field:
+>
+> 1. **Consolidate.** One `set_track_properties { index, props: {...} }` instead of ten `set_track_*` tools. One `set_device_params` (batch, by name) instead of per-parameter setters. The domain table below is a map of *capabilities*, not a 1:1 tool count.
+> 2. **Opt-in toolsets** via `ABLETON_MIND_TOOLSETS` (env or config), like zdhoward/wstierhout. A default set loads the common domains; advanced/niche domains load on demand so the active tool count stays manageable per client.
+>
+> **Target: ~60–80 consolidated tools in the default set**, not ~180.
+>
+> | Toolset | Loaded by default? | Domains |
+> |---|---|---|
+> | `core` | ✅ | transport, track, clip (MIDI+audio), scene, device, browser, introspection |
+> | `arrange` | ✅ | arrangement, automation |
+> | `create` | ✅ | recipes, generators |
+> | `mix` | ✅ | mixer, groove |
+> | `racks` | opt-in | rack CRUD, macros, chains |
+> | `modulation` | opt-in | Live-12 M4L modulators |
+> | `offline` | opt-in | `.als`/`.adv` inspection (§4.22) |
+> | `audio` | opt-in | render/spectrogram/analyze (§7) |
+> | `perform` | opt-in | Push / Move |
+> | `midimap` | opt-in | CC/note/key mapping |
+
+Capability sketch by domain (final names TBD; convention `snake_case`; counts are capabilities, consolidated into fewer tools):
 
 | Domain | Examples | Estimated count |
 |---|---|---|
@@ -607,8 +687,10 @@ Sketch by domain (final names TBD; convention `snake_case`):
 | Push/Move | `push_set_mode`, `push_set_pad_color`, `move_transfer_set` | ~5 |
 | Recipes | `list_recipes`, `apply_recipe`, `apply_recipe_with_overrides` | 3 |
 | Introspection | `get_session_snapshot`, `get_track_snapshot`, `diff_session` | 3 |
-| Preview | `render_preview`, `screenshot_live` | 2 |
-| **Total** | | **~180** |
+| Preview/Audio | `render_preview`, `preview_spectrogram`, `analyze_audio`, `screenshot_live` | 4 |
+| Offline | `als_summarize`, `als_diff`, `als_lint`, `als_extract_midi`, `parse_rack` | 5 |
+| Generators | `gen_euclid`, `gen_progression`, `gen_voiceled_melody`, `gen_walking_bass`, `transform_notes` | 6 |
+| **Total capabilities** | ~195, **consolidated into ~60–80 tools across toolsets** | |
 
 ### 8.2 MCP Resources
 
@@ -648,6 +730,18 @@ Same as tdmcp:
 
 Setup script (`ableton-mind setup`) creates a symlink/copy + opens Live to activate it under Preferences → Link/Tempo/MIDI → Control Surface.
 
+### 9.1 Permissions, safety & privacy posture
+
+A tool that mutates someone's unsaved Live set needs a safety story. ahujasid has none beyond "save your work first"; zdhoward has the strongest model and is worth copying wholesale:
+
+- **Read-only by default.** On first install the bridge config ships `read_only: true`. Nothing mutates until the user opts in.
+- **Capability groups.** Mutation unlocks per group: `transport` (play/launch/select/view), `edit` (track/clip/device edits, recording), `files` (MIDI/audio import-export), `delete` (deletion). An empty/malformed list grants nothing. The server never edits its own config to grant itself access.
+- **Dual enforcement.** Both the TS server *and* the Python bridge check permissions independently; `read_only` always wins.
+- **Delete needs human confirmation.** Destructive deletes use MCP elicitation (a confirmation form), bound to the exact objects read; if the set changed while the form was open the call refuses with `stale_target`.
+- **Audit log** (`ABLETON_MIND_AUDIT=1`): allowed writes logged by tool+permission name (no args); denials always logged.
+- **Authenticated loopback bridge** (see §3.2.1) — shared secret, no bare open port.
+- **Privacy / no telemetry.** Unlike ahujasid (which opt-in captures prompts + MIDI + device settings for a training dataset), ableton-mind ships **no telemetry and no dataset capture**. This is an explicit product stance, not just a default. If grooves/samples are ever bundled, reference the user's installed packs rather than redistributing copyrighted content (the licensing landmine ntworm sidesteps with a BYO corpus).
+
 ---
 
 ## 10. Complementary CLI (`ableton-mind-agent`, `ableton-mind doctor`)
@@ -664,7 +758,7 @@ Mirroring `tdmcp-agent`:
 
 | Risk | Mitigation |
 |---|---|
-| Remote Scripts run single-threaded on the audio thread. Long operations (loading a 5GB pack) block. | The bridge does everything via `Live.Application.get_application().get_document().schedule(...)` when possible; long tools marked as `async` in MCP with progress. |
+| Remote Scripts run single-threaded on the audio thread. Long operations (loading a 5GB pack, rendering, freeze) block and time out MCP clients. | **Jobs pattern** (§3.2.1): such tools return `{ status:"running", job_id }` immediately; the client polls `job.status` / `job.cancel`. Short work still runs synchronously via `schedule(...)`. (Borrowed from wstierhout `record_section` and zdhoward operation handles.) |
 | Live 12 moved Python to 3.11 — Live 10/11 uses 3.7. | The bridge keeps 3.7+ compatibility or a "live12-only" flag. Recommend Live 11+. |
 | VST/AU plugins only expose automatable params (up to 128 in VST2). | Limit documented, fallback: uses preset.fxp/.aupreset. |
 | Audio render via `Song.export_audio` is Live 12.1+ only. | For previous versions, uses freeze track + read frozen file. |
@@ -748,29 +842,43 @@ Mirroring `tdmcp-agent`:
 | License | MIT (= tdmcp), AGPL, Apache 2.0 | **MIT** — aligned with tdmcp. |
 | Windows support | day 1 or Mac first | **Mac first** (Live is more used on Mac, faster dev), Windows in Phase 1. |
 | Device knowledge: scrape or manual | Live has `Default.adv` in XML, extractable; or manual with Ableton docs | **Hybrid** — `scripts/extract-device-schemas.mjs` gets the base, manual completes. |
-| Preview rendering | Real bounce (slow) or MIDI/audio simulation (fast, imperfect) | **Real bounce** opt-in, default = JSON snapshot. |
+| Preview rendering | Real bounce (slow) or MIDI/audio simulation (fast, imperfect) | **Real bounce** opt-in (as a job), default = JSON snapshot; add spectrogram image + LUFS analysis (§7). |
+| Tool granularity | ~180 fine-grained vs ~60–80 consolidated + toolsets | **Consolidated + opt-in toolsets** (§8.1) — fine-grained tools hurt model tool-selection. |
+| Concurrency/safety model | Advisory read-before-write vs enforced `expected_rev` + idempotency + honest `undo_excluded` | **Enforced** (§2, §3.2) — retrofitting optimistic concurrency later is expensive, so build it in from Phase 0. |
+| Permission model | Open mutation vs read-only-by-default + capability groups + delete elicitation | **Read-only default + capabilities** (§9.1). |
+| Bridge security | Bare `TCP:9876` vs authenticated signed loopback | **Authenticated** (§3.2.1) — a bare local port lets any process drive Live. |
 
 ---
 
 ## 14. Final comparison
 
-| Capability | ahujasid/ableton-mcp | AbletonOSC + MCP wrapper | **ableton-mind** |
-|---|---|---|---|
-| MCP tools | 22 | ~30 (shallow wrapper) | **~180** |
-| LOM coverage | ~10% | ~95% | **~100%** |
-| Knowledge base | none | none | **50+ devices, scales, packs, grooves** |
-| Recipes | none | none | **30+ in v1, extensible** |
-| Verify loop | no | no | **yes, integrated** |
-| Preview (render/screenshot) | no | no | **yes** |
-| Reactive listeners | no | yes (OSC) | **yes (MCP notifications)** |
-| Transactions (unitary undo) | no | no | **yes** |
-| Automation envelopes | no | partial | **complete** |
-| Deep racks | drum only (load) | basic read | **full CRUD** |
-| Modulation (Live 12) | no | partial | **complete** |
-| Push / Move | no | no | **yes** |
-| `docs/pt` localization | no | no | **yes** |
-| DXT/MCPB 1-click | no | no | **yes** |
-| CLI + doctor | no | no | **yes** |
+Updated Dec 2026 against the real field (not the two-project world of the original draft). Legend: ✅ full · 🟡 partial · ❌ none · 🎯 planned for ableton-mind.
+
+| Capability | ahujasid | wstierhout | ntworm | xiaolaa2 | zdhoward | OSC wrappers | **ableton-mind (target)** |
+|---|---|---|---|---|---|---|---|
+| MCP tools | ~22 | 73 | ~97 | ~40 | 57 | ~30 | 🎯 **~60–80 (toolsets)** |
+| LOM coverage | ~10% | ~70% | ~75% | ~50% | ~60% | ~95% getters | 🎯 **~100%** |
+| Device knowledge base | ❌ | 🟡 "curated" | 🟡 by-name | ❌ | ❌ | ❌ | 🎯 **50+ full schemas** |
+| Recipes **+ generators** | ❌ | ✅ both | 🟡 generators | ❌ | ❌ | ❌ | 🎯 **both, extensible** |
+| Verify loop | ❌ | ✅ receipts/diff | ✅ write-then-verify | ✅ rev/rollback | ✅ outcome states | ❌ | 🎯 **yes + audio verdict** |
+| Preview the LLM can "see" | 🟡 MIDI xform | ✅ **spectrogram img** | 🟡 numeric | ❌ | ❌ | ❌ | 🎯 **spectrogram + LUFS** |
+| Optimistic concurrency (`expected_rev`) | ❌ | 🟡 session_diff | 🟡 snapshots | ✅ **best** | 🟡 stale_target | ❌ | 🎯 **yes** |
+| Idempotency keys | ❌ | 🟡 op ids | ❌ | ✅ | 🟡 handles | ❌ | 🎯 **yes** |
+| Honest undo (`undo_excluded`) | ❌ | 🟡 | ❌ | ✅ **best** | 🟡 | ❌ | 🎯 **yes** |
+| Reactive listeners | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ (OSC) | 🎯 **yes (MCP notif)** |
+| Automation envelopes | ❌ | ✅ | 🟡 clip | 🟡 roadmap | 🟡 | 🟡 | 🎯 **complete** |
+| Deep racks (CRUD/macros) | 🟡 drum load | 🟡 | 🟡 | 🟡 | 🟡 | 🟡 | 🎯 **full CRUD** |
+| Modulation (Live 12 M4L) | ❌ | ❌ | ❌ | ❌ | ❌ | 🟡 | 🎯 **complete — unclaimed** |
+| Per-note MPE | ❌ | ❌ | ❌ | 🟡 roadmap | ❌ | 🟡 | 🎯 **yes — unclaimed** |
+| Offline `.als` inspect/lint/diff | ❌ | ✅ | ✅ | ❌ | 🟡 scan | ❌ | 🎯 **yes** |
+| Push / Move | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | 🎯 **yes — nobody does this** |
+| Read-only default + permissions | ❌ | 🟡 hints | 🟡 | 🟡 guards | ✅ **best** | ❌ | 🎯 **yes** |
+| Authenticated bridge | ❌ | ❌ loopback | ❌ | 🟡 password | ✅ signed | ❌ | 🎯 **yes** |
+| No telemetry / privacy-first | ❌ opt-in capture | ✅ | ✅ | ✅ | ✅ | ✅ | 🎯 **explicit stance** |
+| `docs/pt` localization | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | 🎯 **yes** |
+| DXT/MCPB 1-click + doctor | ❌ | ✅ | ✅ (Win) | 🟡 | 🟡 | ❌ | 🎯 **yes** |
+
+**Reading of the table:** no single rival is close to the full row of ✅s — but several now match ableton-mind on any *individual* differentiator. The win condition is the **last column being the only one that is ✅ across the whole table at once**, plus the three columns nobody else touches (modulation, MPE, Push/Move). Execution and totality, not novelty.
 
 ---
 

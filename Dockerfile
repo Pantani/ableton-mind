@@ -17,7 +17,8 @@ WORKDIR /app
 
 # Copy manifests first for dependency cache.
 COPY package.json package-lock.json* tsup.config.ts tsconfig.json ./
-RUN npm install --no-audit --no-fund
+# `npm ci` installs exactly the audited lockfile tree (deterministic).
+RUN npm ci --no-audit --no-fund
 
 # Copy source + recipes + knowledge + scripts (build:postbuild copies assets).
 COPY src ./src
@@ -34,15 +35,19 @@ WORKDIR /app
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/recipes ./recipes
 COPY --from=builder /app/src/knowledge ./knowledge
-COPY package.json README.md LICENSE ./
+COPY package.json package-lock.json* README.md LICENSE ./
 
-# Production deps only.
-RUN npm install --omit=dev --no-audit --no-fund
+# Production deps only, from the exact lockfile (deterministic, matches audit).
+RUN npm ci --omit=dev --no-audit --no-fund
 
 ENV NODE_ENV=production \
     ABLETON_MIND_HOST=127.0.0.1 \
     ABLETON_MIND_PORT=9876 \
     ABLETON_MIND_LOG_LEVEL=info
+
+# Drop root: the node:alpine image ships an unprivileged `node` user.
+RUN chown -R node:node /app
+USER node
 
 # stdio MCP transport — usa stdin/stdout.
 CMD ["node", "dist/index.js"]

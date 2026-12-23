@@ -12,6 +12,8 @@ LiveAPI:
 `parameter_locator` resolution is done here via the shared helper
 (`_resolve_locator`). The same helper is used by `clip.envelope_set_points`.
 """
+import math
+
 from ..errors import (
     INVALID_PARAMS,
     KNOWLEDGE_LOOKUP_FAILED,
@@ -19,6 +21,8 @@ from ..errors import (
     OBJECT_NOT_FOUND,
     RpcError,
 )
+
+_VALID_CURVE_TYPES = ("linear", "ramp", "hold")
 from ..schemas import ArrangementAddAutomationPointInput
 from ..transactions import undo_step
 from ._base import Handler, register
@@ -43,6 +47,34 @@ class ArrangementAddAutomationPointHandler(Handler):
             )
         track = tracks[params.track_index]
 
+        # Validate the automation payload before any mutation (M4): reject
+        # non-finite time/value, negative time, and unsupported curve types so
+        # bad data never reaches `envelope.insert_step`.
+        try:
+            time_f = float(params.time)
+            value_f = float(params.value)
+        except (TypeError, ValueError) as exc:
+            raise RpcError(
+                INVALID_PARAMS,
+                "time and value must be numbers",
+                {"time": params.time, "value": params.value},
+            ) from exc
+        if not math.isfinite(time_f) or not math.isfinite(value_f):
+            raise RpcError(
+                INVALID_PARAMS,
+                "time and value must be finite numbers",
+                {"time": params.time, "value": params.value},
+            )
+        if time_f < 0:
+            raise RpcError(INVALID_PARAMS, "time must be >= 0", {"got": params.time})
+        curve = str(params.curve_type).lower()
+        if curve not in _VALID_CURVE_TYPES:
+            raise RpcError(
+                INVALID_PARAMS,
+                "unsupported curve_type",
+                {"got": params.curve_type, "allowed": list(_VALID_CURVE_TYPES)},
+            )
+
         try:
             parameter = _resolve_parameter_locator(track, params.parameter_locator)
         except RpcError:
@@ -66,12 +98,12 @@ class ArrangementAddAutomationPointHandler(Handler):
 
         with undo_step("arrangement.add_automation_point", song):
             # length=0 = single point. Live accepts this.
-            envelope.insert_step(float(params.time), 0.0, float(params.value))
+            envelope.insert_step(time_f, 0.0, value_f)
 
         return {
             "added": True,
             "track_index": params.track_index,
-            "time": float(params.time),
-            "value": float(params.value),
-            "curve_type": params.curve_type,
+            "time": time_f,
+            "value": value_f,
+            "curve_type": curve,
         }

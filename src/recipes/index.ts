@@ -34,7 +34,7 @@ const inputDefSchema = z.object({
 
 const stepSchema = z.object({
   op: z.string().describe("JSON-RPC method, e.g. 'track.upsert' or 'clip.add_notes'."),
-  args: z.record(z.unknown()),
+  args: z.record(z.string(), z.unknown()),
   let: z.string().optional().describe("Bind result to a variable for subsequent steps."),
 });
 
@@ -54,7 +54,7 @@ export const recipeSchema = z.object({
   version: z.string(),
   description: z.string().optional(),
   tags: z.array(z.string()).optional(),
-  inputs: z.record(inputDefSchema).optional(),
+  inputs: z.record(z.string(), inputDefSchema).optional(),
   steps: z.array(stepSchema),
 });
 

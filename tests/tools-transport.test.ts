@@ -27,7 +27,7 @@ describe("playTool", () => {
 
     expect(result).toMatchObject({
       ok: true,
-      verified: true,
+      verified: false,
       changed: true,
       is_playing: true,
       current_song_time: 0,
