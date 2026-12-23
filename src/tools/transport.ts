@@ -63,8 +63,10 @@ export const playTool = defineTool({
     });
     const parsed = playBridgeResult.parse(raw);
     return {
+      // Transport state is async; we cannot read-after-write, so report
+      // verified:false honestly (the description says the op is unverified).
       ok: true as const,
-      verified: UNVERIFIABLE.ok,
+      verified: false,
       ...parsed,
       diff: UNVERIFIABLE.diff,
     };
@@ -108,8 +110,9 @@ export const stopTool = defineTool({
     const raw = await ctx.bridge.call("transport.stop", {});
     const parsed = stopBridgeResult.parse(raw);
     return {
+      // Transport state is async; cannot read-after-write → verified:false.
       ok: true as const,
-      verified: UNVERIFIABLE.ok,
+      verified: false,
       changed: parsed.changed,
       is_playing: false as const,
       current_song_time: parsed.current_song_time,

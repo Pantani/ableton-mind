@@ -66,7 +66,7 @@ export const listRecipesTool = defineTool({
 const applyInputSchema = z.object({
   recipe_id: z.string().describe("ex: 'drums/tech-house-kick'."),
   overrides: z
-    .record(z.unknown())
+    .record(z.string(), z.unknown())
     .optional()
     .describe("Override of inputs declared in the recipe."),
 });

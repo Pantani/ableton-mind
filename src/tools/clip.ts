@@ -193,7 +193,7 @@ export const clipFireTool = defineTool({
     });
     const parsed = clipFireBridgeResult.parse(raw);
     // is_playing oscilates async per transport; mark UNVERIFIABLE.
-    return { ok: true as const, verified: UNVERIFIABLE.ok, ...parsed, diff: UNVERIFIABLE.diff };
+    return { ok: true as const, verified: false, ...parsed, diff: UNVERIFIABLE.diff };
   },
 });
 
@@ -213,7 +213,7 @@ export const clipStopTool = defineTool({
     });
     const parsed = clipFireBridgeResult.parse(raw);
     // is_playing oscilates async per transport; mark UNVERIFIABLE.
-    return { ok: true as const, verified: UNVERIFIABLE.ok, ...parsed, diff: UNVERIFIABLE.diff };
+    return { ok: true as const, verified: false, ...parsed, diff: UNVERIFIABLE.diff };
   },
 });
 

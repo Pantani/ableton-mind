@@ -213,7 +213,7 @@ describe("getServerNotifier (TD-019)", () => {
 // ----- TD-016 finish: UNVERIFIABLE markers -----------------------------------
 
 describe("transport tools — UNVERIFIABLE behavior (TD-016 finish)", () => {
-  it("playTool: verified=true with no diff (UNVERIFIABLE sentinel)", async () => {
+  it("playTool: verified=false with no diff (async-unverifiable)", async () => {
     const call = vi.fn(async () => ({
       changed: true,
       is_playing: true,
@@ -221,11 +221,11 @@ describe("transport tools — UNVERIFIABLE behavior (TD-016 finish)", () => {
     }));
     const ctx = createToolContext(bridge(call as BridgeClient["call"]));
     const r = await playTool.handler({}, ctx);
-    expect(r.verified).toBe(true);
+    expect(r.verified).toBe(false);
     expect(r.diff).toBeNull();
   });
 
-  it("stopTool: verified=true with no diff (UNVERIFIABLE)", async () => {
+  it("stopTool: verified=false with no diff (async-unverifiable)", async () => {
     const call = vi.fn(async () => ({
       changed: true,
       is_playing: false,
@@ -233,7 +233,7 @@ describe("transport tools — UNVERIFIABLE behavior (TD-016 finish)", () => {
     }));
     const ctx = createToolContext(bridge(call as BridgeClient["call"]));
     const r = await stopTool.handler({}, ctx);
-    expect(r.verified).toBe(true);
+    expect(r.verified).toBe(false);
     expect(r.diff).toBeNull();
   });
 
@@ -246,7 +246,7 @@ describe("transport tools — UNVERIFIABLE behavior (TD-016 finish)", () => {
     }));
     const ctx = createToolContext(bridge(call as BridgeClient["call"]));
     const r = await clipFireTool.handler({ track_index: 0, clip_slot_index: 0 }, ctx);
-    expect(r.verified).toBe(true);
+    expect(r.verified).toBe(false);
     expect(r.diff).toBeNull();
   });
 
@@ -259,7 +259,7 @@ describe("transport tools — UNVERIFIABLE behavior (TD-016 finish)", () => {
     }));
     const ctx = createToolContext(bridge(call as BridgeClient["call"]));
     const r = await clipStopTool.handler({ track_index: 0, clip_slot_index: 0 }, ctx);
-    expect(r.verified).toBe(true);
+    expect(r.verified).toBe(false);
     expect(r.diff).toBeNull();
   });
 });
