@@ -200,6 +200,7 @@ def _infer_plugin_format(raw_format, class_text: str):
 @register("device.get_parameters")
 class DeviceGetParametersHandler(Handler):
     INPUT = DeviceGetParametersInput
+    PERMISSION = "read"
 
     def execute(self, params: DeviceGetParametersInput) -> dict:
         song = self.song
@@ -218,6 +219,7 @@ class DeviceGetParametersHandler(Handler):
 @register("device.inspect_patcher")
 class DeviceInspectPatcherHandler(Handler):
     INPUT = DeviceInspectPatcherInput
+    PERMISSION = "read"
 
     def execute(self, params: DeviceInspectPatcherInput) -> dict:
         song = self.song
@@ -306,6 +308,7 @@ class DeviceInspectPatcherHandler(Handler):
 @register("device.inspect_plugin")
 class DeviceInspectPluginHandler(Handler):
     INPUT = DeviceInspectPluginInput
+    PERMISSION = "read"
 
     def execute(self, params: DeviceInspectPluginInput) -> dict:
         song = self.song
@@ -398,6 +401,7 @@ class DeviceSetParameterHandler(Handler):
     (for is_quantized=True)."""
 
     INPUT = DeviceSetParameterInput
+    PERMISSION = "edit"
 
     def execute(self, params: DeviceSetParameterInput) -> dict:
         song = self.song

@@ -50,6 +50,7 @@ export const pushSetPadColorTool = defineTool({
     "Set the color of one Ableton Push 2/3 pad on the 0..63 grid. Use for visual feedback or performance layouts after hardware detection. Requires Push 2/3; returns sent=true with the pad and color accepted by the bridge.",
   input: padInputSchema,
   output: padOutputSchema,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   handler: async (input, ctx) => {
     const raw = await ctx.bridge.call("push.set_pad_color", {
       pad: input.pad,
@@ -96,6 +97,7 @@ export const pushSetModeTool = defineTool({
     "Switch Ableton Push 2/3 to note, session, drum, or step mode. Use when preparing a performance or editing workflow on Push hardware. Requires Push 2/3; returns sent=true with the mode accepted by the bridge.",
   input: modeInputSchema,
   output: modeOutputSchema,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   handler: async (input, ctx) => {
     const raw = await ctx.bridge.call("push.set_mode", { mode: input.mode });
     const parsed = modeOutputSchema.omit({ ok: true, verified: true }).parse(raw);
@@ -109,6 +111,7 @@ export const pushSetButtonLedTool = defineTool({
     "Set the LED color and mode for a Push transport or utility button. Use for hardware feedback after Push detection. Requires Push 2/3; defaults mode to solid and returns sent=true with the accepted button/color/mode.",
   input: buttonInputSchema,
   output: buttonOutputSchema,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   handler: async (input, ctx) => {
     const raw = await ctx.bridge.call("push.set_button_led", {
       button: input.button,

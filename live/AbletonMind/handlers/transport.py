@@ -25,6 +25,7 @@ def _require_song(handler) -> object:
 @register("transport.play")
 class PlayHandler(Handler):
     INPUT = PlayInput
+    PERMISSION = "transport"
 
     def execute(self, params: PlayInput) -> dict:
         song = _require_song(self)
@@ -57,6 +58,7 @@ class PlayHandler(Handler):
 @register("transport.stop")
 class StopHandler(Handler):
     INPUT = StopInput
+    PERMISSION = "transport"
 
     def execute(self, params: StopInput) -> dict:
         song = _require_song(self)
@@ -76,6 +78,7 @@ class StopHandler(Handler):
 @register("transport.set_tempo")
 class SetTempoHandler(Handler):
     INPUT = SetTempoInput
+    PERMISSION = "transport"
 
     def execute(self, params: SetTempoInput) -> dict:
         song = _require_song(self)

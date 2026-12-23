@@ -125,6 +125,7 @@ def _parse_and_validate_notes(raw_notes) -> list:
 @register("clip.create_midi")
 class CreateMidiClipHandler(Handler):
     INPUT = CreateMidiClipInput
+    PERMISSION = "edit"
 
     def execute(self, params: CreateMidiClipInput) -> dict:
         song = self.song
@@ -223,6 +224,7 @@ class ClipAddNotesHandler(Handler):
     """
 
     INPUT = ClipAddNotesInput
+    PERMISSION = "edit"
 
     def execute(self, params: ClipAddNotesInput) -> dict:
         song = self.song
@@ -280,6 +282,7 @@ class ClipFireHandler(Handler):
     """Fires the clip in a slot. Idempotent: if already playing, returns changed=False."""
 
     INPUT = ClipFireInput
+    PERMISSION = "transport"
 
     def execute(self, params: ClipFireInput) -> dict:
         song = self.song
@@ -310,6 +313,7 @@ class ClipStopHandler(Handler):
     """Stops the clip in a slot. Idempotent."""
 
     INPUT = ClipStopInput
+    PERMISSION = "transport"
 
     def execute(self, params: ClipStopInput) -> dict:
         song = self.song
@@ -339,6 +343,7 @@ class ClipSetNameHandler(Handler):
     """Renames a clip. Idempotent."""
 
     INPUT = ClipSetNameInput
+    PERMISSION = "edit"
 
     def execute(self, params: ClipSetNameInput) -> dict:
         song = self.song
@@ -451,6 +456,7 @@ class ClipEnvelopeSetPointsHandler(Handler):
     """
 
     INPUT = ClipEnvelopeSetPointsInput
+    PERMISSION = "edit"
 
     def execute(self, params: ClipEnvelopeSetPointsInput) -> dict:
         song = self.song
@@ -514,6 +520,7 @@ class ClipSetLoopHandler(Handler):
     """
 
     INPUT = ClipSetLoopInput
+    PERMISSION = "edit"
 
     def execute(self, params: ClipSetLoopInput) -> dict:
         song = self.song

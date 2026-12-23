@@ -27,6 +27,12 @@ TRANSACTION_ERROR = -32006
 LISTENER_ERROR = -32007
 KNOWLEDGE_LOOKUP_FAILED = -32008
 
+# Cycle A — safety (auth + permissions + delete confirmation)
+AUTH_REQUIRED = -32020
+AUTH_FAILED = -32021
+PERMISSION_DENIED = -32022
+DELETE_CONFIRMATION_REQUIRED = -32023
+
 
 class RpcError(Exception):
     """Structured error converted into a JSON-RPC envelope by the bridge."""

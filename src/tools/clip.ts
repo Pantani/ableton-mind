@@ -49,6 +49,7 @@ export const createMidiClipTool = defineTool({
     "Create an empty MIDI clip in a session clip slot. Use when the target MIDI track and clip slot are known and a new clip is needed. NOT idempotent for occupied slots; wrapped in an undo step and verified by returned clip length/name.",
   input: createMidiClipInputSchema,
   output: createMidiClipOutputSchema,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
   handler: async (input, ctx) => {
     const raw = await ctx.bridge.call("clip.create_midi", {
       track_index: input.track_index,
@@ -115,6 +116,7 @@ export const clipAddNotesTool = defineTool({
     "Add MIDI notes to an existing session clip using ADR-0003 note fields. Use after creating or locating the target clip. NOT idempotent: repeated calls append notes; returns added count and verification diff if the count does not match.",
   input: clipAddNotesInputSchema,
   output: clipAddNotesOutputSchema,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
   handler: async (input, ctx) => {
     const raw = await ctx.bridge.call("clip.add_notes", {
       track_index: input.track_index,
@@ -164,6 +166,7 @@ export const clipFireTool = defineTool({
     "Trigger a session clip slot. Use when the user wants to launch a specific clip in Session view. Idempotent for already-playing clips, returning changed=false; playback state is async, so verification is marked unverified.",
   input: clipSlotRefSchema,
   output: clipFireOutputSchema,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   handler: async (input, ctx) => {
     const raw = await ctx.bridge.call("clip.fire", {
       track_index: input.track_index,
@@ -183,6 +186,7 @@ export const clipStopTool = defineTool({
     "Stop playback for a specific session clip slot. Use to halt one clip without stopping the global transport. Idempotent for already-stopped clips; returns changed=false when no launch state changed and marks async playback verification unverified.",
   input: clipSlotRefSchema,
   output: clipFireOutputSchema,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   handler: async (input, ctx) => {
     const raw = await ctx.bridge.call("clip.stop", {
       track_index: input.track_index,
@@ -230,6 +234,7 @@ export const clipSetNameTool = defineTool({
     "Rename a session clip by track and slot index. Use after confirming the target clip exists. Idempotent: unchanged names return changed=false; verified via read-after-write and returns before/after names.",
   input: clipSetNameInputSchema,
   output: clipSetNameOutputSchema,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   handler: async (input, ctx) => {
     const raw = await ctx.bridge.call("clip.set_name", {
       track_index: input.track_index,
@@ -329,6 +334,7 @@ export const clipSetEnvelopeTool = defineTool({
     "Replace all automation points for one clip envelope. Use when the user wants a complete envelope rewrite for mixer or device parameters. NOT idempotent for partial edits; returns written point count and verification diff after hold-curve expansion.",
   input: clipSetEnvelopeInputSchema,
   output: clipSetEnvelopeOutputSchema,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
   handler: async (input, ctx) => {
     const locator = parseParameterLocator(input.parameter_path);
     const raw = await ctx.bridge.call("clip.envelope_set_points", {
@@ -355,6 +361,7 @@ export const clipSetLoopTool = defineTool({
     "Configure a clip's loop_start, loop_end, and/or looping flag while preserving omitted fields. Use for clip loop edits after locating the clip. Idempotent within 1e-4 and verified against only the fields provided by the caller.",
   input: clipSetLoopInputSchema,
   output: clipSetLoopOutputSchema,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   handler: async (input, ctx) => {
     const raw = await ctx.bridge.call("clip.set_loop", {
       track_index: input.track_index,

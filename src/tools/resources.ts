@@ -30,6 +30,7 @@ export const listResourcesTool = defineTool({
     "Read-only list of MCP resources exposed by the server for clients that do not expose resource discovery natively. Use when the user asks what context URIs are available; returns resource URI, name, description, MIME type, and total count.",
   input: inputSchema,
   output: outputSchema,
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   handler: async () => {
     return {
       ok: true as const,

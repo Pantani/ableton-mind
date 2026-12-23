@@ -38,6 +38,7 @@ export const sessionGetInfoTool = defineTool({
     "Read-only top-level snapshot of the Live set. Use first when orienting an agent before edits; returns tempo, transport, time signature, track counts, root note, and scale without mutating the session.",
   input: inputSchema,
   output: outputSchema,
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   handler: async (_input, ctx) => {
     const raw = await ctx.bridge.call("session.get_info", {});
     const parsed = bridgeResultSchema.parse(raw);

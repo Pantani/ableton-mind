@@ -12,6 +12,7 @@ from ._base import Handler, register
 @register("scene.fire")
 class SceneFireHandler(Handler):
     INPUT = SceneFireInput
+    PERMISSION = "transport"
 
     def execute(self, params: SceneFireInput) -> dict:
         song = self.song

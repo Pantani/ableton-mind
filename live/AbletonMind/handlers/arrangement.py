@@ -28,6 +28,7 @@ from .clip import _resolve_parameter_locator  # shared
 @register("arrangement.add_automation_point")
 class ArrangementAddAutomationPointHandler(Handler):
     INPUT = ArrangementAddAutomationPointInput
+    PERMISSION = "edit"
 
     def execute(self, params: ArrangementAddAutomationPointInput) -> dict:
         song = self.song

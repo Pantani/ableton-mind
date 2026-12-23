@@ -110,9 +110,11 @@ describe.skipIf(!ENABLED)("wire-smoke (RUN_WIRE_SMOKE=1)", () => {
     }
   });
 
-  it("handshake returns protocol_version 0.1", async () => {
-    const r = await performHandshake(client);
-    expect(r.protocol_version).toBe("0.1");
+  it("handshake returns protocol_version 0.2", async () => {
+    // Bridge runs headless (no ControlSurface) in this smoke, so auth is
+    // bypassed — skip bridge-config loading and send no token.
+    const r = await performHandshake(client, undefined, { noAuth: true });
+    expect(r.protocol_version).toBe("0.2");
     expect(r.bridge).toBe("ableton-mind/python");
   });
 

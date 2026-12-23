@@ -15,6 +15,19 @@ import type { z } from "zod";
 import type { ToolContext } from "./context.js";
 
 /**
+ * MCP tool annotations (hints) advertised to clients, aligned with the bridge
+ * permission classes (contract §3/§7):
+ * - reads → `readOnlyHint: true`
+ * - deletes → `destructiveHint: true` (also triggers the delete-confirm flow)
+ * - idempotent mutations → `idempotentHint: true`
+ */
+export interface ToolAnnotations {
+  readOnlyHint?: boolean;
+  destructiveHint?: boolean;
+  idempotentHint?: boolean;
+}
+
+/**
  * Minimum schema accepted as input/output: any ZodTypeAny.
  * We force `output` to be an object (z.object) to match the
  * `{ ok, verified, ... }` convention. But we accept ZodTypeAny in the type for flexibility.
@@ -42,6 +55,12 @@ export interface ToolDefinition<
    * Default: `true`.
    */
   enabled?: boolean;
+  /**
+   * MCP annotation hints. When `destructiveHint` is true the server enforces
+   * the delete-confirmation flow (elicitation / `confirm: true`) before the
+   * handler runs (contract §4/§7).
+   */
+  annotations?: ToolAnnotations;
 }
 
 /**

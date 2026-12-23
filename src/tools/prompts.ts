@@ -35,6 +35,7 @@ export const listPromptsTool = defineTool({
     "Read-only list of MCP prompts bundled with the server for clients that do not expose prompt discovery natively. Use when the user asks what workflows are available; returns prompt names, descriptions, arguments, and total count.",
   input: inputSchema,
   output: outputSchema,
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   handler: async () => {
     return {
       ok: true as const,

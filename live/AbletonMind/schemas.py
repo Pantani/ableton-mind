@@ -19,6 +19,10 @@ from typing import Optional
 class HelloInput:
     client: str = ""
     version: str = ""
+    # Cycle A: per-connection auth token. Consumed by the dispatcher's auth gate
+    # (read from the raw params before this dataclass is built); accepted here so
+    # `system.hello` params validate. The handler itself ignores it.
+    auth_token: str = ""
 
 
 # ---------------------------------------------------------------------------

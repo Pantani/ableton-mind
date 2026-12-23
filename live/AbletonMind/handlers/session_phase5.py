@@ -64,6 +64,7 @@ def _snapshot_track(track, ti: int, include_clips: bool, include_devices: bool) 
 @register("session.snapshot")
 class SessionSnapshotHandler(Handler):
     INPUT = SessionSnapshotInput
+    PERMISSION = "read"
 
     def execute(self, params: SessionSnapshotInput) -> dict:
         song = self.song
@@ -112,6 +113,7 @@ def _diff_dicts(prev: dict, curr: dict, path: str = "") -> list:
 @register("session.diff")
 class SessionDiffHandler(Handler):
     INPUT = SessionDiffInput
+    PERMISSION = "read"
 
     def execute(self, params: SessionDiffInput) -> dict:
         if not isinstance(params.previous, dict):
@@ -137,6 +139,9 @@ class RenderPreviewHandler(Handler):
     `mode: bounce` raises NOT_IMPLEMENTED until Cycle 10."""
 
     INPUT = RenderPreviewInput
+    # Phase 5 only performs read-only snapshots; the deferred "bounce" mode
+    # (Cycle 10) will touch disk and should be reclassified to "files" then.
+    PERMISSION = "read"
 
     def execute(self, params: RenderPreviewInput) -> dict:
         if params.mode == "snapshot":

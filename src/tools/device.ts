@@ -130,6 +130,7 @@ export const deviceGetParametersTool = defineTool({
     "Read-only list of parameters for a device by track/device index. Use before parameter automation or value changes; returns value/range/automation state and knowledge-base unit/description metadata when the device matches bundled schemas.",
   input: getParamsInputSchema,
   output: getParamsOutputSchema,
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   handler: async (input, ctx) => {
     const raw = await ctx.bridge.call("device.get_parameters", input);
     const parsed = getParamsBridgeResult.parse(raw);
@@ -205,6 +206,7 @@ export const deviceSetParameterTool = defineTool({
     "Set one device parameter by parameter_index or parameter_name. Use after device_get_parameters when possible. Idempotent within 1e-4 (or exact for quantized values); name lookup adds one bridge call and returns before/after value with verification diff.",
   input: setParamInputSchema,
   output: setParamOutputSchema,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   handler: async (input, ctx) => {
     let index = input.parameter_index;
     let resolvedFrom: "index" | "name_via_bridge" = "index";
@@ -276,6 +278,7 @@ export const deviceInspectPatcherTool = defineTool({
     "Read-only Max for Live patcher discovery for a device. Use when deciding whether a device exposes inspectable M4L patcher metadata. Returns available=false with a reason when the target is not inspectable or the runtime lacks patcher access.",
   input: deviceDiscoveryInputSchema,
   output: inspectPatcherOutputSchema,
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   handler: async (input, ctx) => {
     const raw = await ctx.bridge.call("device.inspect_patcher", input);
     const parsed = inspectPatcherBridgeResult.parse(raw);
@@ -312,6 +315,7 @@ export const deviceInspectPluginTool = defineTool({
     "Read-only VST/AU plug-in discovery for a device. Use when identifying third-party plug-ins without relying on user-edited device names. Returns plug-in identity and parameters, or available=false with a reason for native devices or unsupported runtimes.",
   input: deviceDiscoveryInputSchema,
   output: inspectPluginOutputSchema,
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   handler: async (input, ctx) => {
     const raw = await ctx.bridge.call("device.inspect_plugin", input);
     const parsed = inspectPluginBridgeResult.parse(raw);

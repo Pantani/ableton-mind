@@ -39,6 +39,7 @@ ROOT_CATEGORIES = [
 @register("browser.get_categories")
 class BrowserGetCategoriesHandler(Handler):
     INPUT = BrowserGetCategoriesInput
+    PERMISSION = "read"
 
     def execute(self, params: BrowserGetCategoriesInput) -> dict:
         browser = _browser(self.ctrl)
@@ -177,6 +178,7 @@ class BrowserLoadItemHandler(Handler):
     """
 
     INPUT = BrowserLoadItemInput
+    PERMISSION = "edit"
 
     def execute(self, params: BrowserLoadItemInput) -> dict:
         browser = _browser(self.ctrl)

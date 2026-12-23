@@ -128,6 +128,7 @@ def _link_status_source_name(sources_used):
 @register("session.get_info")
 class SessionGetInfoHandler(Handler):
     INPUT = SessionGetInfoInput
+    PERMISSION = "read"
 
     def execute(self, params: SessionGetInfoInput) -> dict:
         song = self.song
@@ -166,6 +167,7 @@ class SessionGetInfoHandler(Handler):
 @register("session.link_status")
 class SessionLinkStatusHandler(Handler):
     INPUT = SessionLinkStatusInput
+    PERMISSION = "read"
 
     def execute(self, params: SessionLinkStatusInput) -> dict:
         song = self.song

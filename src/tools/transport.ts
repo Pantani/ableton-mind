@@ -48,6 +48,7 @@ export const playTool = defineTool({
     "Start or continue Ableton Live playback. Use when the user wants transport running; optional from_beginning restarts at song start. Idempotent: already-playing sessions return changed=false; transport state is async, so the result is marked unverified with current song time.",
   input: playInputSchema,
   output: playOutputSchema,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   handler: async (input, ctx) => {
     const raw = await ctx.bridge.call("transport.play", {
       from_beginning: input.from_beginning ?? false,
@@ -94,6 +95,7 @@ export const stopTool = defineTool({
     "Stop Ableton Live playback. Use before editing or when the user asks to halt audio. Idempotent: already-stopped sessions return changed=false; transport state is async, so the result returns current song time and is marked unverified.",
   input: stopInputSchema,
   output: stopOutputSchema,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   handler: async (_input, ctx) => {
     const raw = await ctx.bridge.call("transport.stop", {});
     const parsed = stopBridgeResult.parse(raw);
@@ -142,6 +144,7 @@ export const setTempoTool = defineTool({
     "Set the global Ableton Live tempo in BPM (20-999). Use for song-wide tempo changes before creating clips or scenes. Idempotent within 0.001 BPM and verified via read-after-write; returns before/after tempo and diff if verification disagrees.",
   input: setTempoInputSchema,
   output: setTempoOutputSchema,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
   handler: async (input, ctx) => {
     const raw = await ctx.bridge.call("transport.set_tempo", { bpm: input.bpm });
     const parsed = setTempoBridgeResult.parse(raw);

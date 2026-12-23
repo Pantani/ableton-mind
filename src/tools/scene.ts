@@ -42,6 +42,7 @@ export const sceneFireTool = defineTool({
     "Fire a Session view scene by index, triggering all clips on that row. Use for arrangement-style playback from scenes. NOT idempotent: re-triggering restarts clips; returns scene name and marks async transport verification unverified.",
   input: inputSchema,
   output: outputSchema,
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
   handler: async (input, ctx) => {
     const raw = await ctx.bridge.call("scene.fire", { index: input.index });
     const parsed = bridgeResultSchema.parse(raw);

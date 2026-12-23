@@ -67,6 +67,7 @@ def _snapshot_master(track) -> dict:
 @register("track.list")
 class TrackListHandler(Handler):
     INPUT = TrackListInput
+    PERMISSION = "read"
 
     def execute(self, params: TrackListInput) -> dict:
         song = self.song
@@ -106,6 +107,7 @@ class TrackCreateHandler(Handler):
     """
 
     INPUT = TrackCreateInput
+    PERMISSION = "edit"
 
     def execute(self, params: TrackCreateInput) -> dict:
         song = self.song
@@ -221,6 +223,7 @@ class TrackUpsertHandler(Handler):
     """
 
     INPUT = TrackUpsertInput
+    PERMISSION = "edit"
 
     def execute(self, params: TrackUpsertInput) -> dict:
         song = self.song
@@ -286,6 +289,7 @@ class TrackUpsertHandler(Handler):
 @register("track.set_name")
 class TrackSetNameHandler(Handler):
     INPUT = TrackSetNameInput
+    PERMISSION = "edit"
 
     def execute(self, params: TrackSetNameInput) -> dict:
         song = self.song
@@ -306,6 +310,7 @@ class TrackSetVolumeHandler(Handler):
     """Volume normalized 0..1 per ADR-0004. Idempotent within 1e-4."""
 
     INPUT = TrackSetVolumeInput
+    PERMISSION = "edit"
 
     def execute(self, params: TrackSetVolumeInput) -> dict:
         song = self.song
@@ -361,6 +366,7 @@ class TrackGetInfoHandler(Handler):
     """Read-only detail per regular track."""
 
     INPUT = TrackGetInfoInput
+    PERMISSION = "read"
 
     def execute(self, params: TrackGetInfoInput) -> dict:
         song = self.song

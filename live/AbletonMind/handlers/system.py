@@ -13,8 +13,13 @@ import time
 from ..schemas import HelloInput, PingInput
 from ._base import Handler, register
 
-PROTOCOL_VERSION = "0.1"
+PROTOCOL_VERSION = "0.2"
 BRIDGE_NAME = "ableton-mind/python"
+
+# Bridge-owned capability flags advertised in `system.hello` (Cycle A). Later
+# cycles append (e.g. "expected_rev", "idempotency", "jobs", "undo_excluded").
+# Never remove a value once published.
+CAPABILITIES = ["auth", "permissions", "delete_confirmation"]
 
 
 def _read_pkg_version() -> str:
@@ -93,20 +98,28 @@ def _python_version() -> str:
 @register("system.hello")
 class HelloHandler(Handler):
     INPUT = HelloInput
+    PERMISSION = "read"
 
     def execute(self, params: HelloInput) -> dict:
+        # `_read_only` / `_granted_permissions` are injected by the dispatcher
+        # from the effective bridge config just before execution. They default
+        # to a safe/empty posture when the handler is run directly (e.g. tests).
         return {
             "bridge": BRIDGE_NAME,
             "version": BRIDGE_VERSION,
             "live_version": _live_version(),
             "python_version": _python_version(),
             "protocol_version": PROTOCOL_VERSION,
+            "capabilities": list(CAPABILITIES),
+            "read_only": bool(getattr(self, "_read_only", False)),
+            "permissions": list(getattr(self, "_granted_permissions", []) or []),
         }
 
 
 @register("system.ping")
 class PingHandler(Handler):
     INPUT = PingInput
+    PERMISSION = "read"
 
     def execute(self, params: PingInput) -> dict:
         return {"pong": True, "ts": int(time.time() * 1000)}
