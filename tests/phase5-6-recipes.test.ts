@@ -5,6 +5,9 @@
  * Carry-over from Cycles 9, 10, 11. Established patterns.
  */
 
+import { readdir } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+
 import { describe, expect, it, vi } from "vitest";
 
 import { loadAllDevices, loadDevice } from "../src/knowledge/index.js";
@@ -273,5 +276,25 @@ describe("knowledge base integrity", () => {
   it("loadDevice('drum_rack') has drum_pads metadata (passthrough)", async () => {
     const dr = await loadDevice("drum_rack");
     expect((dr as unknown as { drum_pads: unknown }).drum_pads).toBeDefined();
+  });
+});
+
+// ----- Every embedded recipe -------------------------------------------------
+
+// `listRecipes` skips invalid files, so a broken recipe would just disappear.
+// Load each file by id instead: `loadRecipe` throws on a schema violation.
+describe("embedded recipe files", async () => {
+  const dir = fileURLToPath(new URL("../recipes/", import.meta.url));
+  const ids = (await readdir(dir, { recursive: true }))
+    .map((file) => file.replaceAll("\\", "/"))
+    .filter((file) => file.endsWith(".json") && file !== "recipe-schema.json")
+    .map((file) => file.slice(0, -".json".length));
+
+  it.each(ids)("%s matches the schema and its path", async (id) => {
+    expect((await loadRecipe(id)).id).toBe(id);
+  });
+
+  it("lists every recipe file", async () => {
+    expect((await listRecipes()).map((recipe) => recipe.id).sort()).toEqual([...ids].sort());
   });
 });

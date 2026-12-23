@@ -19,15 +19,15 @@ Then confirm Live has `AbletonMind` selected under Preferences -> Link, Tempo & 
 
 ## Authentication or bridge config errors
 
-- **`bridge config not found`**: Live has not created `~/.ableton-mind/bridge.json`. Open Live with the `AbletonMind` control surface active. If it is already open, the installed Remote Script is older than the server: [upgrade both](./installation#upgrading).
-- **`authentication failed`**: the server and Live are reading different files. Check `ABLETON_MIND_BRIDGE_CONFIG`, and in Docker check the mounted file.
+- **`bridge config not found`**: the server cannot read the path shown in the error. If you set `ABLETON_MIND_BRIDGE_CONFIG` or use Docker, check that path or mount first. Otherwise, open Live with the `AbletonMind` control surface active so it creates the file. If Live is already open and the file is still missing, the installed Remote Script is probably older than the server: [upgrade both](./installation#upgrading).
+- **`authentication failed`**: the server and Live have different secrets. Check that `ABLETON_MIND_BRIDGE_CONFIG`, or the Docker mount, points to the file Live uses. Then restart Live: it reads the secret only at startup, so it keeps the old one if the file changed.
 - **`authentication required`**: the server is older than the Remote Script. Upgrade it.
 
 ## The assistant can read but not change anything
 
 `permission not granted` or `read_only mode` comes from `~/.ableton-mind/bridge.json`. Check `read_only` and `permissions`, then restart Live. See [Safety](../architecture#_5-safety).
 
-## `STATE_CONFLICT`
+## `state conflict`
 
 The set changed after the assistant read it, so the write was refused and nothing was applied. Ask it to read the state again and redo the plan.
 

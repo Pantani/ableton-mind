@@ -33,7 +33,7 @@ The base contract is [`jsonrpc.md`](https://github.com/Pantani/ableton-mind/blob
 - Envelope: JSON-RPC 2.0 request, response or notification.
 - Method names: `{domain}.{verb}`, for example `transport.play` and `track.list`.
 - Custom errors: `-32000..-32099`, with actionable `error.data`.
-- Mutations are idempotent and return read-back data such as `{ changed, before, after }`.
+- Mutations return read-back data such as `{ changed, before, after }`. Setters are idempotent, but calls that add something are not: repeating `track.create` creates another track. Use `track.upsert`, or an [operation ID](./tools/#conflict-detection-and-safe-retries) where supported.
 - Composite mutations use Live undo steps so Cmd+Z is unitary.
 
 ## 4. Handshake
@@ -66,8 +66,8 @@ On first start inside Live, the bridge creates `~/.ableton-mind/bridge.json`, re
 ```
 
 - **Authentication.** The server reads `secret` and sends it as `auth_token`. A wrong or missing token gets `AUTH_FAILED` and the connection closes. Any other call before `system.hello` gets `AUTH_REQUIRED`.
-- **Permissions.** Each bridge method has a class: `read`, `transport`, `edit`, `files` or `delete`. Remove a class from `permissions` to block it. `read_only: true` blocks everything except `read`.
-- **Audit log.** Refused calls are always logged. Set `audit` to `true` to log allowed writes too. Arguments are never logged.
+- **Permissions.** Each bridge method has a class: `read`, `transport`, `edit`, `files` or `delete`. Remove a class from `permissions` to block it. `read` is always allowed, even if it is not listed. `read_only: true` blocks everything except `read`.
+- **Audit log.** Refused calls are always logged. Set `audit` to `true` to log allowed writes too. Audit entries never include arguments. Error entries are separate and always on, and they can include values from the failed call, such as a browser path that was not found.
 - **Deletes** will require confirmation from the user. No current tool deletes anything.
 
 Restart Live after editing the file. Set `ABLETON_MIND_BRIDGE_CONFIG` to move it. `ABLETON_MIND_NO_AUTH=1` turns authentication off, but it must be set for both Live and the server, and it lets any local program control Live.

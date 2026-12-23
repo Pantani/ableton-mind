@@ -51,12 +51,12 @@ A versão `0.1.2` tem **49 tools**. A meta é ficar entre 60 e 80 tools consolid
 |---|---|
 | `list_recipes` | Lista as recipes embutidas |
 | `apply_recipe` | Executa uma recipe |
-| `gen_euclid` | Ritmo euclidiano |
-| `gen_progression` | Progressão de acordes por tom e gênero ou numerais romanos |
-| `gen_voiceled_melody` | Melodia que segue uma progressão |
-| `gen_walking_bass` | Walking bass sobre uma progressão |
-| `transform_notes` | Transpõe, inverte, reverte, estica, ajusta à escala ou humaniza |
-| `clip_write_notation` | Escreve notas a partir de texto compacto |
+| `gen_euclid` | Ritmo euclidiano ⛨ |
+| `gen_progression` | Progressão de acordes por tom e gênero ou numerais romanos ⛨ |
+| `gen_voiceled_melody` | Melodia que segue uma progressão ⛨ |
+| `gen_walking_bass` | Walking bass sobre uma progressão ⛨ |
+| `transform_notes` | Transpõe, inverte, reverte, estica, ajusta à escala ou humaniza ⛨ |
+| `clip_write_notation` | Escreve notas a partir de texto compacto ⛨ |
 | `clip_read_notation` | Lê um clip como texto compacto |
 
 ### `offline`
@@ -104,8 +104,8 @@ ABLETON_MIND_TOOLSETS=core,create node dist/index.js
 
 As tools marcadas com ⛨ aceitam dois argumentos opcionais:
 
-- `expectedRev`: o valor `rev` de uma leitura anterior. Se aquela parte do set mudou nesse meio tempo, a escrita é recusada com `STATE_CONFLICT` e nada é aplicado. Leia de novo e então decida.
-- `operationId`: qualquer string única. Repetir a mesma chamada com o mesmo ID devolve o primeiro resultado com `replayed: true`, em vez de aplicar duas vezes. Reusar o ID com argumentos diferentes é recusado.
+- `expectedRev`: o valor `rev` de uma leitura anterior. Se os campos que ele cobre mudaram nesse meio tempo, a escrita é recusada e nada é aplicado. A tool devolve `isError: true` com uma mensagem que começa com `state conflict`, sem código numérico. Leia de novo e então decida. O `rev` cobre os campos principais, não todas as propriedades: em um clip, são nome, cor, posições de loop e marcadores, mute e notas, mas não se o loop está ligado.
+- `operationId`: qualquer string única e não vazia. Repetir a mesma chamada com o mesmo ID devolve o primeiro resultado com `replayed: true`, em vez de aplicar duas vezes. Reusar o ID com argumentos diferentes é recusado.
 
 Sem os dois, as tools funcionam como antes. A bridge guarda os últimos 256 IDs e os esquece ao reiniciar.
 

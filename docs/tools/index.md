@@ -51,12 +51,12 @@ Version `0.1.2` has **49 tools**. The target is roughly 60–80 consolidated too
 |---|---|
 | `list_recipes` | List embedded recipes |
 | `apply_recipe` | Run a recipe |
-| `gen_euclid` | Euclidean rhythm |
-| `gen_progression` | Chord progression from a key and genre or roman numerals |
-| `gen_voiceled_melody` | Melody that follows a progression |
-| `gen_walking_bass` | Walking bassline over a progression |
-| `transform_notes` | Transpose, invert, reverse, stretch, fit to scale or humanize |
-| `clip_write_notation` | Write notes from compact text |
+| `gen_euclid` | Euclidean rhythm ⛨ |
+| `gen_progression` | Chord progression from a key and genre or roman numerals ⛨ |
+| `gen_voiceled_melody` | Melody that follows a progression ⛨ |
+| `gen_walking_bass` | Walking bassline over a progression ⛨ |
+| `transform_notes` | Transpose, invert, reverse, stretch, fit to scale or humanize ⛨ |
+| `clip_write_notation` | Write notes from compact text ⛨ |
 | `clip_read_notation` | Read a clip as compact text |
 
 ### `offline`
@@ -104,8 +104,8 @@ ABLETON_MIND_TOOLSETS=core,create node dist/index.js
 
 Tools marked ⛨ take two optional arguments:
 
-- `expectedRev`: the `rev` value from an earlier read. If that part of the set changed in the meantime, the write is refused with `STATE_CONFLICT` and nothing is applied. Read again, then decide.
-- `operationId`: any unique string. Repeating the same call with the same ID returns the first result with `replayed: true` instead of applying it twice. Reusing the ID with different arguments is refused.
+- `expectedRev`: the `rev` value from an earlier read. If the fields it covers changed in the meantime, the write is refused and nothing is applied. The tool returns `isError: true` with a message that starts with `state conflict`, not a numeric code. Read again, then decide. `rev` covers the main fields, not every property: for a clip that is name, color, loop and marker positions, mute and notes, but not whether looping is on.
+- `operationId`: any unique, non-empty string. Repeating the same call with the same ID returns the first result with `replayed: true` instead of applying it twice. Reusing the ID with different arguments is refused.
 
 Leave both out and the tools behave as before. The bridge remembers the last 256 operation IDs and forgets them when it restarts.
 

@@ -87,7 +87,7 @@ docker run --rm -i \
   ableton-mind
 ```
 
-No Linux, troque a linha `ABLETON_MIND_HOST` por `--network host`. Para uso interativo no desktop, source ou `.mcpb` tendem a ser mais simples.
+No Linux, troque a linha `ABLETON_MIND_HOST` por `--network host`. No WSL2, monte o arquivo da pasta do usuário do Windows em vez de `$HOME`: veja [Docker no Windows](../distribution#windows). Para uso interativo no desktop, source ou `.mcpb` tendem a ser mais simples.
 
 ## 7. Smithery
 
@@ -98,7 +98,11 @@ No Linux, troque a linha `ABLETON_MIND_HOST` por `--network host`. Para uso inte
 Atualize o servidor e o Remote Script juntos:
 
 1. Atualize o servidor (`git pull && npm ci && npm run build`, ou o pacote npm).
-2. Reinstale o Remote Script. A instalação via source usa symlink, então ele já está atualizado. Se for uma cópia, rode `node scripts/install-remote-script.mjs --copy --force`, ou `ableton-mind-install-remote-script --copy --force` com npm.
+2. Reinstale o Remote Script. O jeito depende de como você instalou:
+   - **Source, symlink (padrão):** o Live carrega o script do seu checkout. Atualize esse checkout para a mesma versão do servidor. Atualizar o pacote npm não muda o checkout.
+   - **Source, cópia:** rode `node scripts/install-remote-script.mjs --copy --force`.
+   - **npm global:** rode `ableton-mind-install-remote-script --copy --force`.
+   - **`npx`, `.mcpb` ou plugin:** rode `npx -y -p ableton-mind@0.1.2 ableton-mind-install-remote-script --copy --force`, com a versão do seu servidor.
 3. Reinicie o Live.
 
 Setups sem versão fixa, como `npx -y ableton-mind`, atualizam o servidor sozinhos. Se as tools pararem de funcionar depois disso, foi o Remote Script que ficou para trás.

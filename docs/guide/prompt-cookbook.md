@@ -78,7 +78,7 @@ Use this shape when source material matters.
 
 ## Generated parts
 
-These need `0.1.2` or later.
+These need `0.1.2` or later and an MCP client such as Claude or Cursor, with the `core` and `create` [toolsets](../tools/#toolsets) loaded (all load by default). The [local copilot](./local-copilot) does not have these tools.
 
 > "Create a MIDI track named `Perc` with an empty 4-beat clip. Generate a Euclidean rhythm with 16 steps and 5 pulses on it, then read the clip back as notation."
 
@@ -88,11 +88,11 @@ These need `0.1.2` or later.
 
 ## Check files without opening Live
 
-These also need `0.1.2` or later.
+These also need `0.1.2` or later and an MCP client, with the `offline` and `audio` toolsets loaded. Use absolute paths: `~` is not expanded.
 
-> "Summarize `~/Music/my-set.als`: tempo, tracks, devices and clip counts."
+> "Summarize `/Users/you/Music/my-set.als`: tempo, tracks, devices and clip counts."
 
-> "Analyze `~/Music/bounce.wav`. Report integrated loudness and true peak, show me the spectrogram, and point out anything that looks unbalanced."
+> "Analyze `/Users/you/Music/bounce.wav`. Report integrated loudness and true peak, show me the spectrogram, and point out anything that looks unbalanced."
 
 ## Arrangement and automation
 
