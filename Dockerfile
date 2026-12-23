@@ -18,7 +18,9 @@ WORKDIR /app
 # Copy manifests first for dependency cache.
 COPY package.json package-lock.json* tsup.config.ts tsconfig.json ./
 # `npm ci` installs exactly the audited lockfile tree (deterministic).
-RUN npm ci --no-audit --no-fund
+# --ignore-scripts skips the `prepare` lifecycle (scripts/ is copied below and
+# `npm run build` runs explicitly on line 29).
+RUN npm ci --no-audit --no-fund --ignore-scripts
 
 # Copy source + recipes + knowledge + scripts (build:postbuild copies assets).
 COPY src ./src
@@ -38,7 +40,9 @@ COPY --from=builder /app/src/knowledge ./knowledge
 COPY package.json package-lock.json* README.md LICENSE ./
 
 # Production deps only, from the exact lockfile (deterministic, matches audit).
-RUN npm ci --omit=dev --no-audit --no-fund
+# --ignore-scripts: dist/ is already copied from the builder; prepare is a
+# dev-time hook and scripts/ is not in the runtime image.
+RUN npm ci --omit=dev --no-audit --no-fund --ignore-scripts
 
 ENV NODE_ENV=production \
     ABLETON_MIND_HOST=127.0.0.1 \
