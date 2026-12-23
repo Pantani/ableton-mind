@@ -27,15 +27,20 @@ const getNotesBridgeResult = z.object({
 });
 
 /**
- * Full-field identity for a note: pitch + start + duration + velocity, with the
- * floats quantized so round-trip noise through Live never splits a match.
- * Velocity is part of the key (so a wrong-velocity write is NOT verified); an
- * absent velocity collapses to a stable sentinel on both sides.
+ * Full-field identity for a note: pitch + start + duration + velocity + mute,
+ * with the floats quantized so round-trip noise through Live never splits a
+ * match. Velocity and mute are part of the key (so a wrong-velocity or
+ * wrong-mute write is NOT verified). An omitted velocity/mute on the intended
+ * side collapses to the BRIDGE DEFAULT it will actually be stored with — 100 for
+ * velocity, unmuted (false) for mute — so a write that omits the field still
+ * matches the read-back, which always carries the default (see
+ * `clip._serialize_note`). Explicit values compare exactly.
  */
 function fieldKey(n: GenNote): string {
   const q = (x: number) => Math.round(x * 1e6);
-  const vel = n.velocity === undefined ? "?" : String(Math.round(n.velocity));
-  return `${n.pitch}@${q(n.start)}:d${q(n.duration)}:v${vel}`;
+  const vel = String(Math.round(n.velocity ?? 100));
+  const mute = (n.mute ?? false) ? "1" : "0";
+  return `${n.pitch}@${q(n.start)}:d${q(n.duration)}:v${vel}:m${mute}`;
 }
 
 /** Builds a multiset (key → count) over notes. */
@@ -118,4 +123,39 @@ export async function verifyNotesWritten(
     return { ok: true, diff: null };
   }
   return { ok: false, diff: { field: "notes", intent: expected.length, actual: matched } };
+}
+
+/**
+ * Verifies that every intended note is PRESENT in the clip's current state
+ * (as a multiset subset). This is the verification for a REPLAYED idempotent
+ * append: the bridge returned its stored receipt WITHOUT appending again (see
+ * `bridge._replay_or_conflict`), so the before/after delta is empty and a
+ * `verifyNotesWritten` would falsely report missing notes. Because nothing was
+ * added by this (replayed) call, the count is NOT required to have grown — only
+ * that the originally-appended notes are still there. A read failure yields an
+ * `unavailable` diff (never a silent pass).
+ */
+export async function verifyNotesPresent(
+  bridge: BridgeClient,
+  loc: { track_index: number; clip_slot_index: number },
+  expected: readonly GenNote[],
+): Promise<VerifyResult> {
+  const after = await snapshotClipNotes(bridge, loc);
+  if (after === null) return unavailable("read unavailable");
+
+  const have = toCounts(after);
+  let matched = 0;
+  for (const e of expected) {
+    const k = fieldKey(e);
+    const r = have.get(k) ?? 0;
+    if (r > 0) {
+      have.set(k, r - 1);
+      matched += 1;
+    }
+  }
+  if (matched === expected.length) return { ok: true, diff: null };
+  return {
+    ok: false,
+    diff: { field: "notes", intent: expected.length, actual: matched },
+  };
 }

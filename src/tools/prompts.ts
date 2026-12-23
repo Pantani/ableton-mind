@@ -5,8 +5,9 @@
 
 import { z } from "zod";
 
-import { allPrompts } from "../prompts/index.js";
+import { allPrompts, selectPrompts } from "../prompts/index.js";
 import { defineTool } from "../server/define-tool.js";
+import { resolveEnabledTools } from "./index.js";
 
 const inputSchema = z.object({});
 
@@ -37,15 +38,22 @@ export const listPromptsTool = defineTool({
   output: outputSchema,
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
   handler: async () => {
+    // Mirror the native-prompt gating (src/index.ts): only advertise prompts
+    // whose required tools are all registered under the active toolset selection
+    // (ABLETON_MIND_TOOLSETS). Otherwise this fallback-discovery tool would steer
+    // clients toward prompts the server never registered. With the env unset,
+    // every tool loads and all prompts are offered (backward-compatible).
+    const enabledToolNames = resolveEnabledTools().tools.map((t) => t.name);
+    const prompts = selectPrompts(allPrompts, enabledToolNames);
     return {
       ok: true as const,
       verified: true as const,
-      prompts: allPrompts.map((p) => ({
+      prompts: prompts.map((p) => ({
         name: p.name,
         description: p.description,
         arguments: p.arguments,
       })),
-      total: allPrompts.length,
+      total: prompts.length,
     };
   },
 });

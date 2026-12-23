@@ -221,7 +221,10 @@ describe("transform_notes", () => {
   });
 
   it("reports verified:false when the write-back read-back fails", async () => {
-    // add_notes succeeds but get_notes throws → verification is unavailable.
+    // The BEFORE-snapshot read must succeed; only the AFTER read throws, so the
+    // failure under test is specifically the after-read (not an early return on a
+    // null before-snapshot). First get_notes → empty clip; second → throws.
+    let getNotesCalls = 0;
     const call = vi.fn(async (method: string, params: unknown) => {
       if (method === "clip.add_notes") {
         const p = params as { notes: unknown[]; track_index: number; clip_slot_index: number };
@@ -232,7 +235,12 @@ describe("transform_notes", () => {
           clip_slot_index: p.clip_slot_index,
         };
       }
-      throw new Error("read-back unavailable");
+      if (method === "clip.get_notes") {
+        getNotesCalls += 1;
+        if (getNotesCalls === 1) return { notes: [], rev: "r1" };
+        throw new Error("after-read unavailable");
+      }
+      throw new Error(`unexpected bridge method: ${method}`);
     });
     const ctx = createToolContext(bridge(call as BridgeClient["call"]));
     const r = await transformNotesTool.handler(
@@ -248,6 +256,47 @@ describe("transform_notes", () => {
     if ("status" in r || r.wrote !== true) throw new Error("expected write result");
     expect(r.verified).toBe(false);
     expect(r.diff).not.toBeNull();
+    // Both reads ran: the successful before-snapshot AND the failing after-read.
+    expect(methodCalls(call, "clip.get_notes")).toBe(2);
+    expect(r.diff?.actual).toBe("after-read unavailable");
+  });
+
+  it("verifies a REPLAYED idempotent write-back by presence (not a missing-notes failure)", async () => {
+    // Simulates retrying a successful append with the same operationId: the
+    // bridge returns its stored receipt with `replayed:true` and does NOT append
+    // again, so the target clip already holds the note and the before/after delta
+    // is empty. The tool must verify by PRESENCE and report verified:true.
+    const present = { pitch: 72, start: 0, duration: 1, velocity: 100 };
+    const call = vi.fn(async (method: string, params: unknown) => {
+      if (method === "clip.get_notes") return { notes: [present], rev: "r1" };
+      if (method === "clip.add_notes") {
+        const p = params as { track_index: number; clip_slot_index: number };
+        return {
+          changed: true,
+          added: 1,
+          track_index: p.track_index,
+          clip_slot_index: p.clip_slot_index,
+          replayed: true,
+        };
+      }
+      throw new Error(`unexpected bridge method: ${method}`);
+    });
+    const ctx = createToolContext(bridge(call as BridgeClient["call"]));
+    const r = await transformNotesTool.handler(
+      {
+        op: "transpose",
+        notes: [{ pitch: 60, start: 0, duration: 1, velocity: 100 }],
+        semitones: 12,
+        target_track_index: 3,
+        target_clip_slot_index: 4,
+        operationId: "op-replay-1",
+      },
+      ctx,
+    );
+    if ("status" in r || r.wrote !== true) throw new Error("expected write result");
+    expect(r.replayed).toBe(true);
+    expect(r.verified).toBe(true); // present in the clip, not a missing-notes failure
+    expect(r.diff).toBeNull();
   });
 
   it("rejects providing both or neither source", () => {

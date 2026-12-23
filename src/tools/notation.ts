@@ -9,7 +9,7 @@
 
 import { z } from "zod";
 
-import { snapshotClipNotes, verifyNotesWritten } from "../feedback/readback.js";
+import { snapshotClipNotes, verifyNotesPresent, verifyNotesWritten } from "../feedback/readback.js";
 import { genNoteSchema } from "../generators/types.js";
 import { parseNotation, renderNotation } from "../notation/clip-notation.js";
 import { defineTool } from "../server/define-tool.js";
@@ -116,15 +116,15 @@ export const clipWriteNotationTool = defineTool({
         clip_slot_index: z.number().int().nonnegative(),
       })
       .parse(raw);
+    const concurrency = pickConcurrency(raw);
+    const loc = { track_index: parsed.track_index, clip_slot_index: parsed.clip_slot_index };
     // Verify by diffing the clip's notes before/after (PLAN.md §2), not from the
     // bridge's self-reported `added` count — a pre-existing identical note must
-    // not make a failed append look verified.
-    const v = await verifyNotesWritten(
-      ctx.bridge,
-      { track_index: parsed.track_index, clip_slot_index: parsed.clip_slot_index },
-      notes,
-      before,
-    );
+    // not make a failed append look verified. A REPLAYED idempotent op did not
+    // append again (empty delta by design) → verify by PRESENCE instead.
+    const v = concurrency.replayed
+      ? await verifyNotesPresent(ctx.bridge, loc, notes)
+      : await verifyNotesWritten(ctx.bridge, loc, notes, before);
     return {
       ok: true as const,
       verified: v.ok,
@@ -135,7 +135,7 @@ export const clipWriteNotationTool = defineTool({
       clip_slot_index: parsed.clip_slot_index,
       notes,
       diff: v.diff,
-      ...pickConcurrency(raw),
+      ...concurrency,
     };
   },
 });

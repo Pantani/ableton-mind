@@ -213,9 +213,31 @@ export function parseNotation(text: string, opts: NotationOptions = {}): GenNote
 
 // ---------- render -----------------------------------------------------------
 
+/** Epsilon for snapping bar-boundary float residue to an exact beat grid. */
+const BEAT_EPSILON = 1e-9;
+
+/**
+ * Snaps a beat offset that is within `BEAT_EPSILON` of an integer to that exact
+ * integer (and a near-zero residue to 0). With a fractional `beatsPerBar` the
+ * subtraction `start - (bar-1)*beatsPerBar` can leave a tiny residue like
+ * `-2.22e-16` (e.g. start=1.7, beatsPerBar=0.1), which would otherwise floor to
+ * `-1`/`0` and render an invalid `bar|0.999…` position the parser rejects.
+ * Legitimate fractions (e.g. 1/3 ≈ 0.333) are far from any integer and pass
+ * through untouched, so round-trip precision is preserved.
+ */
+function snapBeatOffset(offset: number): number {
+  const nearest = Math.round(offset);
+  const snapped = Math.abs(offset - nearest) < BEAT_EPSILON ? nearest : offset;
+  // Normalize a possible -0 (from Math.round of a tiny negative) to 0.
+  return snapped === 0 ? 0 : snapped;
+}
+
 function renderPosition(start: number, beatsPerBar: number): string {
   const bar = Math.floor(start / beatsPerBar) + 1;
-  const offset = start - (bar - 1) * beatsPerBar; // 0-based beats within the bar
+  // 0-based beats within the bar; snap away bar-boundary float residue BEFORE
+  // splitting into integer beat + fraction, so a value a hair below 0 does not
+  // produce beat 0 or an invalid rendered position.
+  const offset = snapBeatOffset(start - (bar - 1) * beatsPerBar);
   const intOffset = Math.floor(offset);
   const frac = offset - intOffset;
   const intBeat = intOffset + 1; // 1-based integer beat
@@ -234,7 +256,14 @@ function renderDuration(duration: number, beatsPerWholeNote: number): string {
     const num = Math.round(numRaw);
     if (num >= 1 && Math.abs(numRaw - num) < 1e-9) {
       const g = gcd(num, den);
-      return `${num / g}/${den / g}`;
+      const n = num / g;
+      const d = den / g;
+      // Only emit the fraction when it parses back to EXACTLY this duration
+      // (mirroring parseDurationToken: `(n/d) * beatsPerWholeNote`). The `1e-9`
+      // rounding above accepts near-fractions like 1.0000000001 → 1/4, which
+      // would parse back to 1 — a lossy round-trip. Fall through to the
+      // plain-decimal `b<beats>` form, which round-trips exactly.
+      if ((n / d) * beatsPerWholeNote === duration) return `${n}/${d}`;
     }
   }
   return `b${fmt(duration)}`;

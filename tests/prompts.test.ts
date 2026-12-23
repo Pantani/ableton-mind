@@ -7,7 +7,7 @@
  *  - listPromptsTool returns metadata without calling the bridge.
  */
 
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   allPrompts,
@@ -184,7 +184,17 @@ describe("selectPrompts (toolset gating)", () => {
 });
 
 describe("listPromptsTool", () => {
-  it("returns 5 prompts with metadata", async () => {
+  const ENV_KEY = "ABLETON_MIND_TOOLSETS";
+  const saved = process.env[ENV_KEY];
+  beforeEach(() => {
+    delete process.env[ENV_KEY];
+  });
+  afterEach(() => {
+    if (saved === undefined) delete process.env[ENV_KEY];
+    else process.env[ENV_KEY] = saved;
+  });
+
+  it("returns 5 prompts with metadata (env unset → all)", async () => {
     const ctx = createToolContext({ call: async () => ({}) });
     const r = await listPromptsTool.handler({}, ctx);
     expect(r.total).toBe(5);
@@ -193,5 +203,22 @@ describe("listPromptsTool", () => {
       expect(p.name).toBeTruthy();
       expect(p.arguments.length).toBeGreaterThan(0);
     }
+  });
+
+  it("reflects the active toolset: 'audio' registers none of the prompt-required tools", async () => {
+    process.env[ENV_KEY] = "audio";
+    const ctx = createToolContext({ call: async () => ({}) });
+    const r = await listPromptsTool.handler({}, ctx);
+    // Every bundled workflow needs tools outside the audio toolset → none offered.
+    expect(r.total).toBe(0);
+    expect(r.prompts).toHaveLength(0);
+  });
+
+  it("reflects the active toolset: 'core' keeps only the core-tool workflow", async () => {
+    process.env[ENV_KEY] = "core";
+    const ctx = createToolContext({ call: async () => ({}) });
+    const r = await listPromptsTool.handler({}, ctx);
+    // Only sound_design_session uses solely core tools; recipe-dependent ones go.
+    expect(r.prompts.map((p) => p.name)).toEqual(["sound_design_session"]);
   });
 });

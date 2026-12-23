@@ -4,7 +4,11 @@
 
 import { describe, expect, it } from "vitest";
 
-import { snapshotClipNotes, verifyNotesWritten } from "../src/feedback/readback.js";
+import {
+  snapshotClipNotes,
+  verifyNotesPresent,
+  verifyNotesWritten,
+} from "../src/feedback/readback.js";
 import { UNVERIFIABLE, verifyAll, verifyField } from "../src/feedback/verify.js";
 import type { GenNote } from "../src/generators/types.js";
 import type { BridgeClient } from "../src/server/context.js";
@@ -138,6 +142,27 @@ describe("verifyNotesWritten (delta)", () => {
     expect(r.ok).toBe(false);
   });
 
+  it("verifies an append that OMITTED velocity (bridge defaults it to 100)", async () => {
+    // The write omits velocity; the bridge stores 100 and the read-back carries
+    // v100. The intended note (no velocity) must key to the bridge default so the
+    // match holds — otherwise a landed write would read as verified:false.
+    const intended: GenNote = { pitch: 60, start: 0, duration: 1 };
+    const landed: GenNote = { pitch: 60, start: 0, duration: 1, velocity: 100 };
+    const r = await verifyNotesWritten(bridgeReturning([landed]), loc, [intended], []);
+    expect(r.ok).toBe(true);
+    expect(r.diff).toBeNull();
+  });
+
+  it("does NOT verify when an intended mute:true lands as mute:false", async () => {
+    // mute is part of the key (bridge serializes it, default false). An intended
+    // muted note stored unmuted is a mismatch, not a false positive.
+    const intended: GenNote = { pitch: 60, start: 0, duration: 1, velocity: 100, mute: true };
+    const landed: GenNote = { pitch: 60, start: 0, duration: 1, velocity: 100, mute: false };
+    const r = await verifyNotesWritten(bridgeReturning([landed]), loc, [intended], []);
+    expect(r.ok).toBe(false);
+    expect(r.diff).toEqual({ field: "notes", intent: 1, actual: 0 });
+  });
+
   it("reports unavailable when the before-snapshot is null", async () => {
     const r = await verifyNotesWritten(bridgeReturning([nA]), loc, [nA], null);
     expect(r.ok).toBe(false);
@@ -153,6 +178,36 @@ describe("verifyNotesWritten (delta)", () => {
     expect(r.ok).toBe(false);
     expect(r.diff?.field).toBe("readback");
     expect(r.diff?.actual).toBe("after-read unavailable");
+  });
+});
+
+describe("verifyNotesPresent (replay)", () => {
+  const nA: GenNote = { pitch: 60, start: 0, duration: 1, velocity: 100 };
+  const nB: GenNote = { pitch: 64, start: 1, duration: 1, velocity: 100 };
+
+  it("verifies when every intended note is present (no count-growth required)", async () => {
+    const r = await verifyNotesPresent(bridgeReturning([nA, nB]), loc, [nA, nB]);
+    expect(r.ok).toBe(true);
+    expect(r.diff).toBeNull();
+  });
+
+  it("verifies presence even in a clip that already held extra notes", async () => {
+    const extra: GenNote = { pitch: 48, start: 4, duration: 1, velocity: 80 };
+    const r = await verifyNotesPresent(bridgeReturning([extra, nA]), loc, [nA]);
+    expect(r.ok).toBe(true);
+  });
+
+  it("fails when an intended note is absent", async () => {
+    const r = await verifyNotesPresent(bridgeReturning([nA]), loc, [nA, nB]);
+    expect(r.ok).toBe(false);
+    expect(r.diff).toEqual({ field: "notes", intent: 2, actual: 1 });
+  });
+
+  it("reports unavailable when the read throws", async () => {
+    const r = await verifyNotesPresent(bridgeThrowing(), loc, [nA]);
+    expect(r.ok).toBe(false);
+    expect(r.diff?.field).toBe("readback");
+    expect(r.diff?.actual).toBe("read unavailable");
   });
 });
 

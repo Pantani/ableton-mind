@@ -13,7 +13,7 @@
 
 import { z } from "zod";
 
-import { snapshotClipNotes, verifyNotesWritten } from "../feedback/readback.js";
+import { snapshotClipNotes, verifyNotesPresent, verifyNotesWritten } from "../feedback/readback.js";
 import {
   type GenNote,
   chordProgression,
@@ -143,22 +143,23 @@ async function writeGeneratedNotes(
   const running = asRunningJob(raw);
   if (running) return running;
   const parsed = addNotesBridgeResult.parse(raw);
+  const concurrency = pickConcurrency(raw);
+  const loc = { track_index: parsed.track_index, clip_slot_index: parsed.clip_slot_index };
   // Verify by diffing the clip's notes before/after and confirming the intended
   // notes were actually ADDED (PLAN.md §2): `added` alone is the bridge's own
   // claim, and mere presence would be masked by a pre-existing identical note.
-  const v = await verifyNotesWritten(
-    ctx.bridge,
-    { track_index: parsed.track_index, clip_slot_index: parsed.clip_slot_index },
-    notes,
-    before,
-  );
+  // On a REPLAYED idempotent op the bridge did NOT append again, so the delta is
+  // empty by design — verify by PRESENCE instead (the original notes are there).
+  const v = concurrency.replayed
+    ? await verifyNotesPresent(ctx.bridge, loc, notes)
+    : await verifyNotesWritten(ctx.bridge, loc, notes, before);
   return {
     ok: true as const,
     verified: v.ok,
     ...parsed,
     notes,
     diff: v.diff,
-    ...pickConcurrency(raw),
+    ...concurrency,
   };
 }
 
@@ -524,14 +525,14 @@ async function writeTransformBack(
   const running = asRunningJob(raw);
   if (running) return running;
   const parsed = addNotesBridgeResult.parse(raw);
+  const concurrency = pickConcurrency(raw);
+  const loc = { track_index: parsed.track_index, clip_slot_index: parsed.clip_slot_index };
   // Verify by diffing the target clip's notes before/after (PLAN.md §2), not
-  // from the bridge's self-reported `added` count.
-  const v = await verifyNotesWritten(
-    ctx.bridge,
-    { track_index: parsed.track_index, clip_slot_index: parsed.clip_slot_index },
-    transformed,
-    before,
-  );
+  // from the bridge's self-reported `added` count. A REPLAYED idempotent op did
+  // not append again (empty delta by design) → verify by PRESENCE instead.
+  const v = concurrency.replayed
+    ? await verifyNotesPresent(ctx.bridge, loc, transformed)
+    : await verifyNotesWritten(ctx.bridge, loc, transformed, before);
   return {
     ok: true as const,
     verified: v.ok,
@@ -544,7 +545,7 @@ async function writeTransformBack(
     notes: transformed,
     diff: v.diff,
     ...(sourceRev !== undefined ? { source_rev: sourceRev } : {}),
-    ...pickConcurrency(raw),
+    ...concurrency,
   };
 }
 

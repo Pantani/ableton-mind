@@ -81,6 +81,34 @@ describe("clip notation parse/render", () => {
     expect(back).toEqual(n);
   });
 
+  it("renders a bar-boundary position with float residue to a parseable beat", () => {
+    // start=1.7 with beatsPerBar=0.1: the offset computation leaves ~-2.22e-16,
+    // which without normalization rendered an invalid `18|0.9999999999999998`
+    // (beat < 1, rejected by the parser). It must render a valid beat and
+    // round-trip stably.
+    const n: GenNote[] = [{ pitch: 60, start: 1.7, duration: 1, velocity: 100 }];
+    const opts = { beatsPerBar: 0.1 };
+    const text = renderNotation(n, opts);
+    expect(text).toContain("18|1"); // the downbeat of bar 18, not `18|0.999…`
+    expect(() => parseNotation(text, opts)).not.toThrow();
+    const back = parseNotation(text, opts);
+    expect(back[0]?.start).toBeCloseTo(1.7, 10);
+    // Stable round-trip: re-rendering the parsed note yields the same text.
+    expect(renderNotation(back, opts)).toBe(text);
+  });
+
+  it("renders a near-fraction duration as a decimal so it round-trips exactly", () => {
+    // 1.0000000001 beats is within the fraction tolerance of 1/4 (= 1 beat), but
+    // emitting `1/4` would parse back to 1 — lossy. It must fall back to the
+    // plain-decimal form and round-trip to itself.
+    const n: GenNote[] = [{ pitch: 60, start: 0, duration: 1.0000000001, velocity: 100 }];
+    const text = renderNotation(n);
+    expect(text).toContain("b1.0000000001"); // decimal form, not `1/4`
+    const back = parseNotation(text);
+    expect(back[0]?.duration).toBe(1.0000000001);
+    expect(back[0]?.duration).not.toBe(1);
+  });
+
   it("ignores comments and blank events", () => {
     const notes = parseNotation("// header\n1|1 C3; // trailing\n\n");
     expect(notes).toHaveLength(1);
