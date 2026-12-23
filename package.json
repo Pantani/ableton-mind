@@ -79,6 +79,7 @@
     "docs:build": "vitepress build docs",
     "docs:preview": "vitepress preview docs",
     "version": "node scripts/sync-manifest-version.mjs && git add dxt/manifest.json server.json safeskill.manifest.json .claude-plugin/marketplace.json plugins/ableton-mind/.claude-plugin/plugin.json",
+    "prepare": "node scripts/prepare.mjs",
     "prepublishOnly": "npm run typecheck && npm run lint && npm run test && npm run test:bridge && npm run docs:build && npm run build && npm run build:dxt:check && npm audit --omit=dev"
   },
   "dependencies": {
@@ -100,7 +101,8 @@
   },
   "overrides": {
     "@vitejs/plugin-vue": "^6.0.7",
-    "vite": "^7.3.5"
+    "vite": "^7.3.5",
+    "esbuild": "^0.28.2"
   },
   "keywords": [
     "mcp",
@@ -110,5 +112,10 @@
     "llm",
     "claude",
     "model-context-protocol"
-  ]
+  ],
+  "allowScripts": {
+    "@biomejs/biome@1.9.4": true,
+    "fsevents@2.3.3": true,
+    "esbuild@0.28.2": true
+  }
 }

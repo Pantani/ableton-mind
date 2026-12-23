@@ -4,6 +4,10 @@ All notable changes go here. Format: [Keep a Changelog](https://keepachangelog.c
 
 ## [Unreleased]
 
+### Fixed
+
+- `npm ci`, `npm run build` and `npm publish` now run without warnings: `prepare` builds `dist/` so the `bin` targets exist at publish-time, `allowScripts` whitelists `@biomejs/biome`, `esbuild` and `fsevents` postinstalls, and an `esbuild@^0.28.2` override closes the remaining dev-dep audit advisory.
+
 ## [0.1.2] — 2026-12-23 — Safety, creative tools and offline analysis
 
 > **Breaking despite the patch number: upgrade both halves together.** The bridge now requires an auth token that `0.1.1` does not know about. A `0.1.1` server cannot talk to this Remote Script, and this server cannot talk to a `0.1.1` Remote Script. If you run an unpinned `npx ableton-mind` or a `^0.1.1` range, the server updates on its own: reinstall the Remote Script and restart Live. See [Upgrading](https://pantani.github.io/ableton-mind/guide/installation#upgrading).
