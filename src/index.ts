@@ -20,12 +20,12 @@
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 
 import { resolveEntrypointAction } from "./cli/entrypoint.js";
-import { allPrompts } from "./prompts/index.js";
+import { allPrompts, selectPrompts } from "./prompts/index.js";
 import { allResources } from "./resources/index.js";
 import { createBridgeRuntime } from "./server/bridge-runtime.js";
 import { createServer } from "./server/index.js";
 import { attachNotificationForwarder, createMcpNotifier } from "./server/notifications.js";
-import { allTools } from "./tools/index.js";
+import { resolveEnabledTools } from "./tools/index.js";
 import { logger } from "./utils/logger.js";
 import { PACKAGE_VERSION } from "./version.js";
 
@@ -64,10 +64,34 @@ async function main(): Promise<void> {
     });
   }
 
+  const toolsets = resolveEnabledTools();
+  for (const name of toolsets.unknown) {
+    logger.warn("unknown toolset ignored", { toolset: name });
+  }
+  logger.info("toolsets resolved", {
+    mode: toolsets.mode,
+    active: toolsets.active,
+    source: process.env.ABLETON_MIND_TOOLSETS ?? "(unset)",
+    tools: toolsets.tools.length,
+  });
+
+  // Only offer prompts whose required tools are all registered under the active
+  // toolset selection (ADR-0010 + Cycle C toolsets): a prompt that steers the
+  // client to tools that aren't loaded would be a dead end.
+  const enabledToolNames = toolsets.tools.map((t) => t.name);
+  const prompts = selectPrompts(allPrompts, enabledToolNames);
+  const suppressedPrompts = allPrompts.length - prompts.length;
+  if (suppressedPrompts > 0) {
+    logger.info("prompts gated by toolset selection", {
+      offered: prompts.map((p) => p.name),
+      suppressed: suppressedPrompts,
+    });
+  }
+
   const { server, registered, registeredPrompts, registeredResources } = createServer({
     bridge: bridgeRuntime.bridge,
-    tools: allTools,
-    prompts: allPrompts,
+    tools: toolsets.tools,
+    prompts,
     resources: allResources,
     name: "ableton-mind",
     version: PACKAGE_VERSION,

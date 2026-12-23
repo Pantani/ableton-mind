@@ -185,6 +185,15 @@ class ClipAddNotesInput:
 
 
 # ---------------------------------------------------------------------------
+# clip.get_notes (Cycle C — read notes + clip rev for transforms/notation)
+# ---------------------------------------------------------------------------
+@dataclass
+class ClipGetNotesInput:
+    track_index: int = -1
+    clip_slot_index: int = -1
+
+
+# ---------------------------------------------------------------------------
 # clip.fire / clip.stop / clip.set_name
 # ---------------------------------------------------------------------------
 @dataclass

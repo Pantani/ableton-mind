@@ -7,7 +7,7 @@
  *  - listPromptsTool returns metadata without calling the bridge.
  */
 
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   allPrompts,
@@ -15,10 +15,12 @@ import {
   genreTrackPrompt,
   loadPrompt,
   mixChainPrompt,
+  selectPrompts,
   soundDesignPrompt,
   vocalChainPrompt,
 } from "../src/prompts/index.js";
 import { createToolContext } from "../src/server/context.js";
+import { resolveEnabledTools } from "../src/tools/index.js";
 import { listPromptsTool } from "../src/tools/prompts.js";
 
 describe("prompts registry", () => {
@@ -156,8 +158,43 @@ describe("vocalChainPrompt", () => {
   });
 });
 
+describe("selectPrompts (toolset gating)", () => {
+  it("offers all prompts when every tool is enabled (unset → all)", () => {
+    const tools = resolveEnabledTools("").tools.map((t) => t.name);
+    expect(selectPrompts(allPrompts, tools)).toHaveLength(allPrompts.length);
+  });
+
+  it("suppresses recipe-dependent prompts when the 'create' toolset is excluded", () => {
+    // `core` has device/clip/session tools but NOT the recipe tools (create).
+    const tools = resolveEnabledTools("core").tools.map((t) => t.name);
+    const offered = selectPrompts(allPrompts, tools).map((p) => p.name);
+    // mix-chain / genre-track / arrangement / vocal all need apply_recipe → gone.
+    expect(offered).not.toContain("build_mix_chain");
+    expect(offered).not.toContain("create_genre_track");
+    expect(offered).not.toContain("process_vocal_take");
+    // sound_design only uses core tools → still offered.
+    expect(offered).toContain("sound_design_session");
+  });
+
+  it("keeps a prompt only when ALL its required tools are present", () => {
+    // Just the recipe tools, missing device_get_parameters that mix-chain needs.
+    const offered = selectPrompts(allPrompts, ["list_recipes", "apply_recipe"]).map((p) => p.name);
+    expect(offered).not.toContain("build_mix_chain");
+  });
+});
+
 describe("listPromptsTool", () => {
-  it("returns 5 prompts with metadata", async () => {
+  const ENV_KEY = "ABLETON_MIND_TOOLSETS";
+  const saved = process.env[ENV_KEY];
+  beforeEach(() => {
+    delete process.env[ENV_KEY];
+  });
+  afterEach(() => {
+    if (saved === undefined) delete process.env[ENV_KEY];
+    else process.env[ENV_KEY] = saved;
+  });
+
+  it("returns 5 prompts with metadata (env unset → all)", async () => {
     const ctx = createToolContext({ call: async () => ({}) });
     const r = await listPromptsTool.handler({}, ctx);
     expect(r.total).toBe(5);
@@ -166,5 +203,22 @@ describe("listPromptsTool", () => {
       expect(p.name).toBeTruthy();
       expect(p.arguments.length).toBeGreaterThan(0);
     }
+  });
+
+  it("reflects the active toolset: 'audio' registers none of the prompt-required tools", async () => {
+    process.env[ENV_KEY] = "audio";
+    const ctx = createToolContext({ call: async () => ({}) });
+    const r = await listPromptsTool.handler({}, ctx);
+    // Every bundled workflow needs tools outside the audio toolset → none offered.
+    expect(r.total).toBe(0);
+    expect(r.prompts).toHaveLength(0);
+  });
+
+  it("reflects the active toolset: 'core' keeps only the core-tool workflow", async () => {
+    process.env[ENV_KEY] = "core";
+    const ctx = createToolContext({ call: async () => ({}) });
+    const r = await listPromptsTool.handler({}, ctx);
+    // Only sound_design_session uses solely core tools; recipe-dependent ones go.
+    expect(r.prompts.map((p) => p.name)).toEqual(["sound_design_session"]);
   });
 });

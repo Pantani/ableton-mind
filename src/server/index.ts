@@ -20,7 +20,8 @@ import { getElicitationCapability } from "./_mcp-internals.js";
 import { confirmDeletion, describeDeletionTarget } from "./confirm-deletion.js";
 import type { BridgeClient, ToolContext } from "./context.js";
 import { createToolContext } from "./context.js";
-import type { ToolAnnotations, ToolDefinition } from "./define-tool.js";
+import type { ToolAnnotations, ToolContentBlock, ToolDefinition } from "./define-tool.js";
+import { isToolResult } from "./define-tool.js";
 
 export interface CreateServerOptions {
   bridge: BridgeClient;
@@ -141,15 +142,20 @@ export function registerTool(server: McpServer, tool: ToolDefinition, ctx: ToolC
         ? await resolveDestructiveInput(server, tool, rawInput)
         : tool.input.parse(rawInput);
       const result = await tool.handler(handlerInput, ctx);
-      // Output schema is always an obj with `ok`. We re-validate to honor the contract
-      // before sending to the MCP client.
-      const validated = tool.output.parse(result);
+      // A handler may return the bare structured value, or a `ToolResult`
+      // wrapper that also carries extra MCP content (e.g. an image). The
+      // structured part is always re-validated against the `output` schema
+      // before being sent to the MCP client.
+      const structured = isToolResult(result) ? result.output : result;
+      const extraContent: ToolContentBlock[] = isToolResult(result) ? result.content : [];
+      const validated = tool.output.parse(structured);
       return {
         content: [
           {
             type: "text" as const,
             text: JSON.stringify(validated, null, 2),
           },
+          ...extraContent,
         ],
       };
     } catch (err) {

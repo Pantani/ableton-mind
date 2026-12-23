@@ -23,7 +23,7 @@ import hashlib
 import json
 from typing import Iterable, List, Optional
 
-from .errors import STATE_CONFLICT, RpcError
+from .errors import LIVE_API_CALL_FAILED, STATE_CONFLICT, RpcError
 
 # Properties Live's undo history does NOT capture. A handler that writes any of
 # these reports them via `undo_excluded` so the caller knows an undo won't
@@ -151,6 +151,80 @@ def _extract_notes(clip):
             return list(legacy(0, 0.0, 128, 1e9))
         except Exception:
             return []
+    return []
+
+
+# Large sentinel end bound for a full-clip note query — mirrors the legacy
+# ``get_notes`` fallback bound. Used only when a clip exposes no readable extent.
+_NOTE_QUERY_SENTINEL = 1e9
+
+
+def _note_query_end(clip):
+    # type: (object) -> float
+    """Absolute end time (in beats) to bound a FULL-clip note read.
+
+    ``_extract_notes`` queries ``time_span = length`` — the loop *length* — so a
+    clip with ``loop_start > 0`` (loop_start=4, loop_end=8, length=4) has a note
+    at absolute start 5.0 fall outside the ``[0, 4)`` window and get dropped.
+    Here we take the clip's largest *absolute* extent (``loop_end`` /
+    ``end_marker`` / ``length``) so the query window spans the whole clip. When
+    none is readable (all non-positive) we fall back to ``_NOTE_QUERY_SENTINEL``,
+    so no in-clip note is ever dropped. This function is for ``clip.get_notes``
+    only — ``clip_rev`` keeps the stable ``_extract_notes`` window untouched.
+    """
+    end = 0.0
+    for name in ("loop_end", "end_marker", "length"):
+        value = _round(_get(clip, name, None))
+        if value is not None and value > end:
+            end = value
+    if end <= 0.0:
+        return _NOTE_QUERY_SENTINEL
+    return end
+
+
+def _extract_notes_strict(clip):
+    # type: (object) -> list
+    """Strict, full-clip note read for the ``clip.get_notes`` handler.
+
+    Differs from :func:`_extract_notes` (which feeds ``clip_rev``) in two ways,
+    both required so ``clip.get_notes`` returns truthful note data:
+
+    * **Range** — queries the clip's full absolute extent (see
+      :func:`_note_query_end`), never the loop *length*, so notes living past
+      ``loop_start`` are returned rather than silently dropped.
+    * **Failure** — a getter exception RAISES ``LIVE_API_CALL_FAILED`` instead of
+      returning ``[]``. Masking a failed read as an empty list would make
+      ``clip.get_notes`` report ``verified`` with ``count: 0`` on a broken read
+      (and a write-back transform silently send an empty batch). A genuinely
+      empty clip still returns ``[]`` here, which is a real, successful result.
+
+    ``clip_rev`` must NOT route through this path — it would change every clip
+    ``rev`` (a Cycle B contract value).
+    """
+    end = _note_query_end(clip)
+    getter = _get(clip, "get_notes_extended", None)
+    if callable(getter):
+        try:
+            return list(getter(0, 128, 0.0, end))
+        except Exception as exc:
+            raise RpcError(
+                LIVE_API_CALL_FAILED,
+                "clip note read failed",
+                {"getter": "get_notes_extended", "reason": str(exc)},
+            )
+    legacy = _get(clip, "get_notes", None)  # pragma: no cover - real Live
+    if callable(legacy):  # pragma: no cover - real Live
+        try:
+            return list(legacy(0, 0.0, 128, end))
+        except Exception as exc:
+            raise RpcError(
+                LIVE_API_CALL_FAILED,
+                "clip note read failed",
+                {"getter": "get_notes", "reason": str(exc)},
+            )
+    raw = _get(clip, "notes", None)
+    if isinstance(raw, (list, tuple)):
+        return list(raw)
     return []
 
 

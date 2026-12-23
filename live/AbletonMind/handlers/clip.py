@@ -21,11 +21,18 @@ from ..errors import (
     TYPE_MISMATCH,
     RpcError,
 )
-from ..revision import clip_rev, require_rev, undo_excluded_for
+from ..revision import (
+    _extract_notes_strict,
+    _note_field,
+    clip_rev,
+    require_rev,
+    undo_excluded_for,
+)
 from ..schemas import (
     ClipAddNotesInput,
     ClipEnvelopeSetPointsInput,
     ClipFireInput,
+    ClipGetNotesInput,
     ClipSetLoopInput,
     ClipSetNameInput,
     ClipStopInput,
@@ -280,6 +287,62 @@ class ClipAddNotesHandler(Handler):
             "clip_slot_index": params.clip_slot_index,
             "rev": clip_rev(clip),
             "undo_excluded": [],
+        }
+
+
+def _serialize_note(note) -> dict:
+    """Projects a raw LiveAPI/fake note into the wire shape used by
+    `clip.get_notes`. Mirrors how `clip.add_notes` writes (``start_time`` or
+    ``start``), so the round-trip is faithful. ``probability`` is included only
+    when the note actually carries one (older clips/notes omit it)."""
+    out = {
+        "pitch": int(_note_field(note, "pitch", 0)),
+        "start": float(_note_field(note, ("start", "start_time"), 0.0)),
+        "duration": float(_note_field(note, "duration", 0.0)),
+        "velocity": int(_note_field(note, "velocity", 100)),
+        "mute": bool(_note_field(note, "mute", False)),
+    }
+    probability = _note_field(note, "probability", None)
+    if probability is not None:
+        out["probability"] = float(probability)
+    return out
+
+
+@register("clip.get_notes")
+class ClipGetNotesHandler(Handler):
+    """Reads MIDI notes from an existing clip plus the clip's ``rev``.
+
+    Read-only (PERMISSION="read"): no mutation, no undo step. Notes are returned
+    sorted canonically by (start, pitch) so output is deterministic and diffable.
+    Pairs with `clip.add_notes` for transform + compact-notation round-trips
+    (Cycle C). ``rev`` uses `revision.clip_rev` — the same fingerprint guarded
+    mutations check — so a caller can read, transform, then write back safely.
+
+    Notes are read via `revision._extract_notes_strict`, NOT the rev fingerprint
+    path: it (a) queries the clip's full absolute extent so notes past
+    ``loop_start`` are not dropped, and (b) RAISES ``LIVE_API_CALL_FAILED`` on a
+    getter failure instead of reporting an empty-notes success on a broken read.
+    A genuinely empty clip returns ``{"notes": [], "rev": ...}`` successfully.
+    """
+
+    INPUT = ClipGetNotesInput
+    PERMISSION = "read"
+
+    def execute(self, params: ClipGetNotesInput) -> dict:
+        song = self.song
+        if song is None:
+            raise RpcError(LIVE_NOT_RUNNING, "Live song is not available")
+        _, slot = _resolve_slot(song, params.track_index, params.clip_slot_index)
+        clip = _require_clip(slot, params.track_index, params.clip_slot_index)
+
+        notes = [_serialize_note(n) for n in _extract_notes_strict(clip)]
+        notes.sort(key=lambda n: (n["start"], n["pitch"]))
+
+        return {
+            "notes": notes,
+            "rev": clip_rev(clip),
+            "track_index": params.track_index,
+            "clip_slot_index": params.clip_slot_index,
         }
 
 
