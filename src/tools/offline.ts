@@ -1,0 +1,156 @@
+/**
+ * MCP tools for OFFLINE inspection of Ableton files (PLAN.md §4.22).
+ *
+ * `offline_inspect_als` and `offline_inspect_adv` read a `.als` / `.adv` file
+ * directly from disk — no running Live, no bridge, no network — and return a
+ * best-effort structured summary. Both are read-only and idempotent.
+ *
+ * Safety: the path is resolved and verified to be an existing regular file; the
+ * extension must match the tool; the DECOMPRESSED size is capped (see
+ * `decode.ts`) to defuse zip bombs. Decode/parse failures surface as a typed
+ * `OfflineInspectError`, which the server serializes to `{ ok: false, error }`.
+ *
+ * Intended toolset: `offline` (the orchestrator registers OFFLINE_TOOLS in
+ * src/tools/index.ts — this file does NOT touch the registry).
+ */
+
+import { readFileSync, statSync } from "node:fs";
+import { extname, resolve } from "node:path";
+
+import { z } from "zod";
+
+import { type AdvSummary, inspectAdv } from "../offline/adv.js";
+import { type AlsSummary, inspectAls } from "../offline/als.js";
+import { OfflineInspectError } from "../offline/decode.js";
+import { defineTool } from "../server/define-tool.js";
+
+const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true } as const;
+
+const deviceSchema = z.object({
+  name: z.string(),
+  class: z.string().optional(),
+});
+
+const trackSchema = z.object({
+  index: z.number().int().nonnegative(),
+  name: z.string().optional(),
+  kind: z.enum(["midi", "audio", "group", "return", "master"]),
+  devices: z.array(deviceSchema),
+  clip_count: z.number().int().nonnegative().optional(),
+});
+
+const alsOutput = z.object({
+  ok: z.literal(true),
+  verified: z.literal(true),
+  path: z.string(),
+  kind: z.literal("als"),
+  live_version: z.string().optional(),
+  tempo: z.number().optional(),
+  time_signature: z.string().optional(),
+  tracks: z.array(trackSchema),
+  scene_count: z.number().int().nonnegative().optional(),
+  warnings: z.array(z.string()),
+});
+
+const advParamSchema = z.object({
+  name: z.string(),
+  value: z.string().optional(),
+});
+
+const advOutput = z.object({
+  ok: z.literal(true),
+  verified: z.literal(true),
+  path: z.string(),
+  kind: z.literal("adv"),
+  device_name: z.string().optional(),
+  device_class: z.string().optional(),
+  parameters: z.array(advParamSchema),
+  warnings: z.array(z.string()),
+});
+
+/**
+ * Resolve + validate a path for a given extension and return its bytes.
+ * Throws `OfflineInspectError` on any safety / IO failure so the output stays
+ * a clean typed error, never a raw crash.
+ */
+function readForExt(rawPath: string, expectedExt: string): { abs: string; buf: Buffer } {
+  const abs = resolve(rawPath);
+
+  if (extname(abs).toLowerCase() !== expectedExt) {
+    throw new OfflineInspectError("parse_failed", `expected a ${expectedExt} file, got "${abs}"`);
+  }
+
+  let stat: ReturnType<typeof statSync>;
+  try {
+    stat = statSync(abs);
+  } catch (err) {
+    throw new OfflineInspectError(
+      "parse_failed",
+      `cannot stat file "${abs}": ${(err as Error).message}`,
+    );
+  }
+  if (!stat.isFile()) {
+    throw new OfflineInspectError("parse_failed", `not a regular file: "${abs}"`);
+  }
+
+  let buf: Buffer;
+  try {
+    buf = readFileSync(abs);
+  } catch (err) {
+    throw new OfflineInspectError(
+      "parse_failed",
+      `cannot read file "${abs}": ${(err as Error).message}`,
+    );
+  }
+  return { abs, buf };
+}
+
+export const offlineInspectAlsTool = defineTool({
+  name: "offline_inspect_als",
+  description:
+    "Inspect an Ableton Live Set (.als) file on disk WITHOUT a running Live. Reads the gzipped XML and returns a best-effort summary: Live version, tempo, time signature, tracks (with kind, devices and clip counts) and scene count. Read-only; no network. Fields are best-effort across Live versions and unparsed ones are listed in `warnings`.",
+  input: z.object({
+    path: z.string().min(1).describe("Absolute or relative path to a .als file."),
+  }),
+  output: alsOutput,
+  annotations: READ_ONLY,
+  handler: async (input) => {
+    const { abs, buf } = readForExt(input.path, ".als");
+    const summary: AlsSummary = inspectAls(buf);
+    return {
+      ok: true as const,
+      verified: true as const,
+      path: abs,
+      kind: "als" as const,
+      ...summary,
+    };
+  },
+});
+
+export const offlineInspectAdvTool = defineTool({
+  name: "offline_inspect_adv",
+  description:
+    "Inspect an Ableton device preset (.adv) file on disk WITHOUT a running Live. Reads the gzipped XML and returns a best-effort summary: device class, optional device name and a flat list of named parameter values. Read-only; no network. Parameter extraction is best-effort across Live versions; limitations are listed in `warnings`.",
+  input: z.object({
+    path: z.string().min(1).describe("Absolute or relative path to a .adv file."),
+  }),
+  output: advOutput,
+  annotations: READ_ONLY,
+  handler: async (input) => {
+    const { abs, buf } = readForExt(input.path, ".adv");
+    const summary: AdvSummary = inspectAdv(buf);
+    return {
+      ok: true as const,
+      verified: true as const,
+      path: abs,
+      kind: "adv" as const,
+      ...summary,
+    };
+  },
+});
+
+/**
+ * Offline-inspection tools. Intended toolset: `offline`.
+ * The orchestrator wires these into src/tools/index.ts; this file does not.
+ */
+export const OFFLINE_TOOLS = [offlineInspectAlsTool, offlineInspectAdvTool] as const;
