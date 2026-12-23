@@ -31,6 +31,7 @@ Exception → contract-code mapping:
 - `KeyError` in REGISTRY → -32601 Method not found
 - Any other exception → -32001 Live API call failed (with classname/str)
 """
+import hashlib
 import json
 import ipaddress
 import os
@@ -38,6 +39,7 @@ import queue
 import socket
 import threading
 import time
+from collections import OrderedDict
 from typing import Any, Optional, Tuple
 
 from . import config as bridge_config
@@ -50,13 +52,83 @@ from .errors import (
     INVALID_REQUEST,
     LIVE_API_CALL_FAILED,
     METHOD_NOT_FOUND,
+    OPERATION_ID_REUSED,
     PARSE_ERROR,
     PERMISSION_DENIED,
     RpcError,
 )
+from .jobs import JobRegistry
 from .log import StructuredLogger
 
 NO_AUTH_ENV = "ABLETON_MIND_NO_AUTH"
+
+# Mutations that participate in optimistic concurrency + idempotency (Cycle B,
+# contract §4): state-changing, collision-prone handlers. Transport toggles and
+# pure reads are intentionally excluded. `expected_rev`/`operation_id` are
+# stripped from params before INPUT parsing for exactly these methods, and only
+# these return a fresh `rev` + `undo_excluded` in their result.
+GUARDED_METHODS = frozenset(
+    {
+        "clip.add_notes",
+        "clip.set_name",
+        "clip.set_loop",
+        "track.set_name",
+        "track.set_volume",
+        "device.set_parameter",
+        "transport.set_tempo",
+    }
+)
+
+# Per-process idempotency receipt ring capacity (contract §2).
+RECEIPT_RING_CAPACITY = 256
+
+
+def _params_hash(params: Any) -> str:
+    """Stable hash of a guarded call's params. `operation_id`/`expected_rev`
+    are already stripped by `_split_guard_params` before this is called."""
+    canonical = json.dumps(params, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _split_guard_params(params: dict) -> Tuple[Optional[str], Optional[str], dict]:
+    """Splits `expected_rev` / `operation_id` out of a guarded call's params.
+    Returns (expected_rev, operation_id, inner_params). `operation_id` is only
+    honoured as an idempotency key when it is a non-empty string."""
+    expected_rev = params.get("expected_rev")
+    raw_op = params.get("operation_id")
+    operation_id = raw_op if isinstance(raw_op, str) and raw_op != "" else None
+    inner = {
+        k: v for k, v in params.items() if k not in ("expected_rev", "operation_id")
+    }
+    return expected_rev, operation_id, inner
+
+
+class _ReceiptRing:
+    """Thread-safe LRU of idempotency receipts keyed by `operation_id`.
+
+    In real Live, dispatch is single-threaded (main-thread drain); headless
+    tests may dispatch from several socket threads, so access is locked.
+    Receipts are per-process: cleared on bridge restart (a missing receipt is
+    therefore not proof of non-execution — contract §2)."""
+
+    def __init__(self, capacity: int = RECEIPT_RING_CAPACITY):
+        self._capacity = capacity
+        self._data: "OrderedDict[str, dict]" = OrderedDict()
+        self._lock = threading.Lock()
+
+    def get(self, key: str) -> Optional[dict]:
+        with self._lock:
+            if key not in self._data:
+                return None
+            self._data.move_to_end(key)
+            return self._data[key]
+
+    def put(self, key: str, value: dict) -> None:
+        with self._lock:
+            self._data[key] = value
+            self._data.move_to_end(key)
+            while len(self._data) > self._capacity:
+                self._data.popitem(last=False)
 
 
 class _Connection:
@@ -148,6 +220,16 @@ class BridgeServer:
         # Live clients for broadcast (TD-014). Lock for multi-thread access.
         self._clients: list = []
         self._clients_lock = threading.Lock()
+
+        # --- Concurrency & integrity (Cycle B) ---
+        # Jobs run cooperative slices via the ControlSurface scheduler so
+        # job.status/job.cancel stay responsive; headless runs them inline.
+        scheduler = None
+        if self.ctrl is not None and hasattr(self.ctrl, "schedule_message"):
+            scheduler = self.ctrl.schedule_message
+        self.jobs = JobRegistry(scheduler=scheduler, headless=self.headless)
+        # Per-process idempotency receipt ring (operation_id → receipt).
+        self._receipts = _ReceiptRing(RECEIPT_RING_CAPACITY)
 
         # Import handlers (populates REGISTRY)
         from . import handlers  # noqa: F401
@@ -417,7 +499,56 @@ class BridgeServer:
                 return delete_err
             params = {k: v for k, v in params.items() if k != "_confirm_token"}
 
-        return self._run_handler(handler_cls, method, permission, params, id_)
+        # Gate 4: optimistic concurrency + idempotency for guarded mutations.
+        return self._run_guarded(handler_cls, method, permission, params, id_)
+
+    # ------------------------------------------------------------------ concurrency gate
+
+    def _run_guarded(self, handler_cls, method, permission, params, id_):
+        """For guarded mutations (§4): splits out `expected_rev`/`operation_id`,
+        replays or rejects a reused `operation_id`, executes with the rev guard,
+        then records the receipt on success. Non-guarded methods pass straight
+        through unchanged (today's behavior)."""
+        if method not in GUARDED_METHODS:
+            return self._run_handler(handler_cls, method, permission, params, id_)
+
+        expected_rev, operation_id, inner = _split_guard_params(params)
+        if operation_id is not None:
+            replay = self._replay_or_conflict(method, operation_id, inner, id_)
+            if replay is not None:
+                return replay
+
+        response = self._run_handler(
+            handler_cls, method, permission, inner, id_, expected_rev=expected_rev
+        )
+        if operation_id is not None and "result" in response:
+            self._receipts.put(
+                operation_id,
+                {
+                    "method": method,
+                    "params_hash": _params_hash(inner),
+                    "result": response["result"],
+                },
+            )
+        return response
+
+    def _replay_or_conflict(self, method, operation_id, inner, id_):
+        """Returns a replay envelope (same op) or an OPERATION_ID_REUSED error
+        (different params under the same id), or None when the id is unseen."""
+        receipt = self._receipts.get(operation_id)
+        if receipt is None:
+            return None
+        if receipt["method"] == method and receipt["params_hash"] == _params_hash(inner):
+            result = dict(receipt["result"])
+            result["replayed"] = True
+            return {"jsonrpc": "2.0", "id": id_, "result": result}
+        self.log.warn("audit_deny", method=method, reason="operation_id_reused")
+        return _error_envelope(
+            id_,
+            OPERATION_ID_REUSED,
+            "operation_id reused with different params",
+            {"operation_id": operation_id, "method": method},
+        )
 
     # ------------------------------------------------------------------ safety gates
 
@@ -476,7 +607,7 @@ class BridgeServer:
             )
         return None
 
-    def _run_handler(self, handler_cls, method, permission, params, id_):
+    def _run_handler(self, handler_cls, method, permission, params, id_, expected_rev=None):
         """Parses params, executes the handler, logs + audits the outcome."""
         input_cls = getattr(handler_cls, "INPUT", None)
         try:
@@ -492,6 +623,11 @@ class BridgeServer:
             # Expose effective safety posture for system.hello (ignored by others).
             handler._read_only = self.read_only
             handler._granted_permissions = self.granted_permissions
+            # Cycle B: guarded handlers read `_expected_rev` for the rev guard;
+            # job handlers read `_jobs`/`_headless`. Harmless on other handlers.
+            handler._expected_rev = expected_rev
+            handler._jobs = self.jobs
+            handler._headless = self.headless
             result = handler.execute(parsed)
         except RpcError as exc:
             self.log.warn(

@@ -214,6 +214,14 @@
     {
       "name": "push_set_mode",
       "description": "Switch Ableton Push 2/3 to note, session, drum, or step mode. Use when preparing a performance or editing workflow on Push hardware. Requires Push 2/3; returns sent=true with the mode accepted by the bridge."
+    },
+    {
+      "name": "job_status",
+      "description": "Read the current record of a background job by job_id: status (running/done/error/cancelled), whether it is cancellable, and its result or error once finished. Use to poll a tool that returned {status:\"running\", job_id}. Non-blocking and read-only."
+    },
+    {
+      "name": "job_cancel",
+      "description": "Request cancellation of a background job by job_id. The job stops between cooperative slices if it is cancellable; returns the resulting record. No effect on a job that is not cancellable or already finished. Read-only with respect to the Live set."
     }
   ],
   "prompts": [

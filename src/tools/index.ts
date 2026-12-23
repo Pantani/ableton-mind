@@ -30,6 +30,7 @@ import {
   deviceInspectPluginTool,
   deviceSetParameterTool,
 } from "./device.js";
+import { jobCancelTool, jobStatusTool } from "./jobs.js";
 import { renderPreviewTool, sessionDiffTool, sessionSnapshotTool } from "./preview.js";
 import { listPromptsTool } from "./prompts.js";
 import { pushSetButtonLedTool, pushSetModeTool, pushSetPadColorTool } from "./push.js";
@@ -73,6 +74,8 @@ export {
   deviceInspectPatcherTool,
   deviceInspectPluginTool,
   deviceSetParameterTool,
+  jobCancelTool,
+  jobStatusTool,
   playTool,
   sceneFireTool,
   sessionGetInfoTool,
@@ -140,4 +143,7 @@ export const allTools = [
   pushSetPadColorTool,
   pushSetButtonLedTool,
   pushSetModeTool,
+  // Cycle B — jobs (concurrency & integrity)
+  jobStatusTool,
+  jobCancelTool,
 ] as unknown as ToolDefinition[];

@@ -266,7 +266,11 @@ class TestHelloFields(unittest.TestCase):
         resp = srv._dispatch(_request("system.hello", {}), _Connection())
         result = resp["result"]
         self.assertEqual(result["protocol_version"], "0.2")
-        self.assertEqual(result["capabilities"], ["auth", "permissions", "delete_confirmation"])
+        # Cycle A's three capabilities remain the immutable leading prefix;
+        # Cycle B appends more (expected_rev/idempotency/jobs/undo_excluded).
+        self.assertEqual(
+            result["capabilities"][:3], ["auth", "permissions", "delete_confirmation"]
+        )
         self.assertEqual(result["capabilities"], list(CAPABILITIES))
         self.assertEqual(result["read_only"], True)
         self.assertEqual(result["permissions"], ["transport", "edit"])
