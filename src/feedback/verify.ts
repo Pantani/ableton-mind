@@ -74,8 +74,11 @@ export function verifyAll(...results: VerifyResult<unknown>[]): VerifyResult<unk
 }
 
 /**
- * Lightweight marker for tools that CANNOT verify (e.g. clip.fire — the
- * is_playing flag may oscillate with the transport). Use this instead of
- * lying with `verified: true`.
+ * Neutral pass element for `verifyAll(...)` chains: use it in place of a field
+ * check that was skipped (e.g. an optional field the caller did not pass) so it
+ * does not fail the aggregate. Its `ok: true` means "nothing to object to", NOT
+ * "verified". Tools that genuinely cannot read-after-write (e.g. the async
+ * transport ops `play`/`stop`, `clip.fire`) must return `verified: false`
+ * directly — do not map `UNVERIFIABLE.ok` onto the `verified` field.
  */
 export const UNVERIFIABLE: VerifyResult = { ok: true, diff: null };
